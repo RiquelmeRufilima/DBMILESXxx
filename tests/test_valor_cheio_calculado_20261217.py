@@ -42,10 +42,11 @@ def test_azul_pd_esconde_campos_e_conta_trechos(started_app):
                                    {'milhas': '10', 'milheiro': '20', 'valor_dinheiro': '100', 'taxas_impostos': '50'})
     assert 'name="field_milhas"' in html and 'name="field_valor_dinheiro"' in html
     assert 'type="hidden" name="field_desconto_taxa"' in html
-    assert 'name="field_numero_trechos"' not in html
+    assert 'data-auto-trechos' in html and 'type="hidden" name="field_taxa_resgate_por_pax_trecho"' not in html
     assert 'name="valor_cheio_cia"' in html and 'name="valor_ja_calculado"' in html
     assert inputs['numero_trechos'] == '2'
-    assert total > 0
+    # 10.000 pts x 20 + 100 x 0,9 + 50 + 60 x 2 trechos x 1 pax = 460
+    assert round(total, 2) == 460.0
 
 
 def test_valor_ja_calculado_vira_custo(started_app):
@@ -117,3 +118,12 @@ def test_formas_de_pagamento_no_lucro(started_app):
     with SessionLocal() as db:
         lines = payment_option_lines(db.get(WebQuote, qid).commercial.observations)
     assert lines == ['À vista no Pix: R$ 380,00', '10x de R$ 45,05 com juros (total R$ 450,50)']
+
+
+def test_azul_pd_trechos_digitados(started_app):
+    group_id, airline_id, type_id = _setup('azulpd3-20261217@example.com', 'azul_pontos_dinheiro')
+    client = logged(started_app, 'azulpd3-20261217@example.com')
+    _, total, inputs, _ = _post(client, group_id, airline_id, type_id, 'one_way',
+                                {'milhas': '10', 'milheiro': '20', 'valor_dinheiro': '100', 'taxas_impostos': '50',
+                                 'taxa_resgate_por_pax_trecho': '60', 'numero_trechos': '3'})
+    assert inputs['numero_trechos'] == '3' and round(total, 2) == 520.0
