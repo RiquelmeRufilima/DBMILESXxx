@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="/static/css/flight-import-20261125.css?v=2">
 <script defer src="/static/js/ocr-prep-20261125.js?v=2"></script>
 <script defer src="/static/js/flight-import-parser-20261125.js?v=5"></script>
-<script defer src="/static/js/flight-import-20261125.js?v=11"></script>
+<script defer src="/static/js/flight-import-20261125.js?v=12"></script>
 <link rel="stylesheet" href="/static/css/quote-new-ux.css?v=20261029">
 <link rel="stylesheet" href="/static/css/dbm-message-settings-20261103.css?v=20261103.7">
 <style>
@@ -577,6 +577,12 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
     <style>.calc-selected-airline{position:relative}.dbm-recalc-button{margin-left:auto;align-self:center;min-height:44px;white-space:nowrap}@media(max-width:620px){.dbm-recalc-button{margin-left:0;width:100%;justify-content:center}}</style>
 
     {% set active_types = selected_airline.calculation_types|selectattr('active')|list %}
+    {# ABA_PAGANTE_20261217: valor cheio + desconto e deságio ficam na aba Pagante #}
+    {% set pagante_keys = ['valor_site', 'gol_desagio'] %}
+    {% set miles_types = active_types|rejectattr('legacy_key', 'in', pagante_keys)|list %}
+    {% set pagante_gol = (active_types|selectattr('legacy_key', 'equalto', 'gol_desagio')|list)|length > 0 %}
+    {% set is_pagante_type = selected_type and selected_type.legacy_key in pagante_keys %}
+    {% set active_types = miles_types %}
     {% if active_types|length > 1 %}
     <div class="category-helper"><strong>Categoria de cálculo</strong><small>Ex.: Milhas/Pontos, Pontos + Dinheiro, Deságio ou Skip.</small></div>
     <div class="type-tabs">
@@ -810,8 +816,33 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
       </div>
 
       <div class="form-section calculation-values-section" data-standard-calculation-section>
-        <div class="section-title"><span class="step-badge">2</span><div><h3>{{ selected_type.name }}</h3><p>{% if selected_airline.engine_type == 'legacy' %}Regra original preservada e protegida.{% else %}Fórmula: <code>{{ selected_type.formula }}</code>{% endif %}</p></div></div>
-        <div class="form-grid cols-2">
+        <div class="section-title"><span class="step-badge">2</span><div><h3>{% if is_pagante_type %}Pagante{% else %}{{ selected_type.name }}{% endif %}</h3><p>{% if is_pagante_type %}Valor cheio da companhia menos o {{ 'deságio' if pagante_gol else 'desconto' }} (%).{% elif selected_airline.engine_type == 'legacy' %}Regra original preservada e protegida.{% else %}Fórmula: <code>{{ selected_type.formula }}</code>{% endif %}</p></div></div>
+        <input type="hidden" name="calc_mode" id="calcModeInput" value="{{ 'pagante' if is_pagante_type else 'miles' }}">
+        <div class="dbm-mode-tabs" role="tablist">
+          {% if miles_types %}
+            {% if is_pagante_type %}
+              <a class="dbm-mode-tab" href="/calculations/new?group_id={{ group.id }}&variant_key={{ selected_variant_key }}&airline_id={{ selected_airline.id }}&type_id={{ miles_types[0].id }}&calc=1{% if option_id %}&edit_id={{ option_id }}{% endif %}">✈️ Milhas</a>
+            {% else %}
+              <button type="button" class="dbm-mode-tab active" data-calc-mode="miles">✈️ Milhas</button>
+            {% endif %}
+          {% endif %}
+          <button type="button" class="dbm-mode-tab {% if is_pagante_type %}active{% endif %}" data-calc-mode="pagante">💵 Pagante</button>
+        </div>
+        <style>.dbm-mode-tabs{display:flex;gap:8px;margin:4px 0 14px}.dbm-mode-tab{flex:1;min-height:42px;border-radius:12px;border:1px solid var(--line,#2a3b5c);background:transparent;color:inherit;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;text-decoration:none}.dbm-mode-tab.active{background:var(--theme,#1f6feb);border-color:var(--theme,#1f6feb);color:#fff}[data-calc-pane][hidden]{display:none!important}</style>
+        {% set pag_saved_full = (field_display_values or {}).get('valor_gol' if pagante_gol else 'valor_site', field_values.get('valor_gol' if pagante_gol else 'valor_site', '')) if is_pagante_type else '' %}
+        {% set pag_saved_pct = field_values.get('desagio' if pagante_gol else 'desconto_site', '') if is_pagante_type else '' %}
+        <div class="form-grid cols-2" data-calc-pane="pagante" {% if not is_pagante_type %}hidden{% endif %}>
+          <label>{{ 'Valor cheio da GOL (tarifa)' if pagante_gol else 'Valor cheio na companhia' }}
+            <input type="text" inputmode="decimal" data-field-type="money" name="pagante_valor_cheio" id="paganteValorCheio" value="{{ pag_saved_full if pag_saved_full not in [None, '0', '0.0'] else '' }}" placeholder="0,00" autocomplete="off" {% if not is_pagante_type %}disabled{% endif %}>
+            <small>Valor que a companhia cobra no site.</small>
+          </label>
+          <label>{{ 'Deságio (%)' if pagante_gol else 'Desconto (%)' }}
+            <input type="number" name="pagante_desconto" min="0" max="100" step="0.01" value="{{ pag_saved_pct if pag_saved_pct not in [None, ''] else '0' }}" {% if not is_pagante_type %}disabled{% endif %}>
+            <small>O custo da opção é o valor cheio menos este percentual.</small>
+          </label>
+        </div>
+        <div class="form-grid cols-2" data-calc-pane="miles" {% if is_pagante_type %}hidden{% endif %}>
+        {% if not is_pagante_type %}
         {% set fields_to_render = calculation_fields or selected_type.fields %}
         {% if not fields_to_render %}
           <div class="notice-card warning span-2"><strong>Campos de cálculo não carregados.</strong><br>Abra Programas e confira se essa companhia tem pelo menos um tipo de cálculo com campos cadastrados.</div>
@@ -854,7 +885,23 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
             <small>Se preenchido, este valor vira o custo da opção no lugar do cálculo (bagagens e custos extras continuam somando).</small>
           </label>
         {% endif %}
+        {% endif %}
         </div>
+        <script>
+        (function(){
+          var input=document.getElementById('calcModeInput');
+          document.querySelectorAll('[data-calc-mode]').forEach(function(btn){
+            btn.addEventListener('click',function(){
+              var mode=btn.dataset.calcMode; input.value=mode;
+              document.querySelectorAll('[data-calc-mode]').forEach(function(b){b.classList.toggle('active',b===btn);});
+              document.querySelectorAll('[data-calc-pane]').forEach(function(pane){
+                var on=pane.dataset.calcPane===mode; pane.hidden=!on;
+                pane.querySelectorAll('input,select,textarea').forEach(function(el){el.disabled=!on;});
+              });
+            });
+          });
+        })();
+        </script>
       </div>
 
       <div class="form-section soft baggage-section" data-standard-calculation-section>

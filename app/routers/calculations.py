@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.datastructures import FormData
 from sqlalchemy import delete, desc, func, inspect, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -1528,6 +1529,38 @@ def _field_semantic_type(field: CalculationField | Any) -> str:
 PONTOS_DINHEIRO_KEYS = {"azul_pontos_dinheiro", "azulpelomundo_pontos_dinheiro"}
 # Campos da Azul Pontos + Dinheiro que continuam no cálculo, mas não aparecem na tela.
 PONTOS_DINHEIRO_HIDDEN_FIELDS = {"desconto_taxa", "taxa_resgate_por_pax_trecho", "numero_trechos"}
+
+
+PAGANTE_KEYS = {"valor_site", "gol_desagio"}
+
+
+def _pagante_calc_type(db: Session, airline: Airline) -> CalculationType | None:
+    """Tipo usado na aba Pagante desta companhia (cria se não existir)."""
+    types = list(airline.calculation_types or [])
+    for key in ("gol_desagio", "valor_site"):
+        found = next((t for t in types if t.active and t.legacy_key == key), None)
+        if found is not None:
+            return found
+    slug = f"{airline.slug}-pagante"
+    existing = next((t for t in types if t.slug == slug), None)
+    if existing is not None:
+        existing.active = True
+        db.flush()
+        return existing
+    calc_type = CalculationType(
+        name="Pagante", slug=slug, legacy_key="valor_site", active=True, is_default=False,
+        description="Valor cheio da companhia menos o desconto (%) informado.",
+        formula="(milhas * milheiro) + taxa", apply_mode="total",
+    )
+    for index, (key, label, field_type, default) in enumerate((
+        ("valor_site", "Valor cheio na companhia", "money", "0"),
+        ("desconto_site", "Desconto (%)", "percent", "0"),
+        ("bagagem_unitaria", "Bagagem adicional por unidade", "money", "0"),
+    )):
+        calc_type.fields.append(CalculationField(key=key, label=label, field_type=field_type, default_value=default, required=False, order_index=index))
+    airline.calculation_types.append(calc_type)
+    db.flush()
+    return calc_type
 
 
 def _parse_money_field(value: Any, *, field_name: str = "valor") -> float:
@@ -3955,6 +3988,21 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
         flash(request, "Tipo de cálculo não encontrado.", "error")
         return RedirectResponse(f"/calculations/new?group_id={group.id}&variant_key={variant_key}&airline_id={airline.id}", status_code=303)
 
+    # ABA_PAGANTE_20261217: aba "Pagante" = valor cheio da companhia − desconto (%).
+    # Na GOL usa o próprio Deságio; nas demais, o tipo "Valor cheio + desconto"
+    # (criado na hora se a companhia ainda não tiver).
+    if not is_skip_record and str(form.get("calc_mode") or "").strip() == "pagante":
+        pagante = _pagante_calc_type(db, airline)
+        if pagante is not None:
+            calc_type = pagante
+            full_key, pct_key = ("valor_gol", "desagio") if pagante.legacy_key == "gol_desagio" else ("valor_site", "desconto_site")
+            items = [(k, v) for k, v in form.multi_items() if not str(k).startswith("field_") or k == "field_bagagem_unitaria"]
+            items.append((f"field_{full_key}", str(form.get("pagante_valor_cheio") or "0")))
+            items.append((f"field_{pct_key}", str(form.get("pagante_desconto") or "0").replace(",", ".") or "0"))
+            if "field_bagagem_unitaria" not in form:
+                items.append(("field_bagagem_unitaria", str(form.get("bag_unit_price") or "0")))
+            form = FormData(items)
+
     try:
         extra_fees: list[dict[str, Any]] = []
         extra_value = 0.0
@@ -5508,6 +5556,12 @@ async def save_option_profit(
         )
 
         anchor_value = round(max(0, _commercial_number(form.get("anchor_value"))), 2)
+        # FORMAS_PAGAMENTO_20261217: opções extras de pagamento para o cliente.
+        try:
+            from ..web import payment_options as _payment_options
+            payment_options_saved = _payment_options(json.loads(str(form.get("payment_options_json") or "[]")))
+        except (ValueError, TypeError):
+            payment_options_saved = []
         if anchor_value > 1000000000:
             raise ValueError("Valor de comparação muito elevado.")
         machine_name = str(form.get("machine_name") or "")[:48].strip()
@@ -5809,6 +5863,7 @@ async def save_option_profit(
                     previous_meta.pop("entry_amount", None)
                     previous_meta.pop("anchor_value", None)
                     previous_meta.pop("machine_name", None)
+                    previous_meta.pop("payment_options", None)
                     commercial.observations = json.dumps(previous_meta, ensure_ascii=False) if previous_meta else None
 
             # -------------------------------------------------
@@ -5935,6 +5990,11 @@ async def save_option_profit(
                     "machine_name": machine_name,
                     "entry_amount": round(target_entry, 2),
                 })
+                pay_scale = (target_sale / cash_sale) if apply_all and cash_sale > 0 else 1.0
+                if payment_options_saved:
+                    previous_meta["payment_options"] = [dict(opt, total=round(opt["total"] * pay_scale, 2)) for opt in payment_options_saved]
+                else:
+                    previous_meta.pop("payment_options", None)
                 commercial.observations = json.dumps(previous_meta, ensure_ascii=False)
 
             # -------------------------------------------------
@@ -6101,6 +6161,10 @@ async def save_option_profit(
                         if apply_all and cash_sale > 0 else anchor_value
                     ),
                     "machine_name": "" if remove_commercial else machine_name,
+                    "payment_options": [] if remove_commercial else [
+                        dict(opt, total=round(opt["total"] * ((target_sale / cash_sale) if apply_all and cash_sale > 0 else 1.0), 2))
+                        for opt in payment_options_saved
+                    ],
                     "card_difference_percent":
                         (
                             0

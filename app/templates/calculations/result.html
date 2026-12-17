@@ -785,6 +785,8 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    if(saleKnown()){
      const summary=paymentLines(false,paid,displaySale);
      payText=msgShowAll?.checked&&(payState.free||payState.interest)?fullPaymentBlock(displaySale):summary;
+     const extraPay=paymentOptionClientLines();
+     if(extraPay.length)payText=payText.replace(/\n*$/,'\n')+extraPay.join('\n')+'\n';
    }
    const price=`👥 Valor total para ${people}.\n${saleKnown()?'\n'+discount+payText:''}`;
    const warning=`_⚠️ Os valores estão sujeitos a alterações a qualquer momento, sem aviso prévio, conforme a disponibilidade e atualização tarifária da companhia aérea._`;
@@ -803,9 +805,31 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    }
    return `✈️ COTAÇÃO - *${name}*\n\n${header}\n${benefits}\n${price}\n${warning}`;
  }
+ // FORMAS_PAGAMENTO_20261217: formas extras salvas em "Editar lucro".
+ function paymentOptionsSaved(){return Array.isArray(commercialMeta.payment_options)?commercialMeta.payment_options.filter(o=>Number(o?.total)>0):[];}
+ function paymentOptionClientLines(){
+   const m=v=>Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+   return paymentOptionsSaved().map(o=>{
+     const n=Math.max(1,Number(o.installments)||1), t=Number(o.total)||0;
+     if(o.mode==='cash')return `💠 ou à vista no Pix: R$ *${m(t)}*`;
+     return `💳 ou em ${n}x de R$ ${m(t/n)}${o.mode==='no_interest'?' sem juros':interestWord()}${n>1?` (total R$ ${m(t)})`:''}`;
+   });
+ }
+ function paymentOptionInternalLines(){
+   const out=[];
+   paymentOptionsSaved().forEach((o,i)=>{
+     const n=Math.max(1,Number(o.installments)||1), t=Number(o.total)||0;
+     if(o.mode==='cash'){out.push(`💠 Forma ${i+1}: à vista no Pix ${formatMoney(t)} • lucro ${formatMoney(t-Number(cost||0))}`);return;}
+     const rate=machineRate(n), fee=t*rate/100, net=t-fee, real=net-Number(cost||0);
+     const pct=rate.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+     out.push(`💳 Forma ${i+1}: ${n}x ${o.mode==='no_interest'?'sem juros':'com juros'} • total ${formatMoney(t)} • taxa ${pct}% = ${formatMoney(fee)} • lucro real ${formatMoney(real)}`);
+   });
+   return out;
+ }
  // Linhas do cartão (com/sem juros) do resumo interno — usadas também na opção combinada.
  function cardInfoBlocks(){
    const out=[];
+   out.push(...paymentOptionInternalLines());
    // Cartão: informações somente quando a condição de venda foi definida.
    if(profitDefined && payState.interest){
      const n=Math.max(2,Number(payIntN.value)||2), rate=machineRate(n);
@@ -1171,7 +1195,7 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    else{
      if(Number(item.sale_value)>0)sale=Number(item.sale_value);
      profit=Number(item.profit_value||0);profitDefined=item.profit_value!==null&&item.profit_value!==undefined&&item.profit_value!=="";
-     commercialMeta={...commercialMeta,anchor_value:Number(item.anchor_value||0),machine_name:item.machine_name||'',machine_fee_value:Number(item.machine_fee_value||0),net_profit_value:Number(item.net_profit_value||0),entry_amount:Number(item.entry_amount||0)};
+     commercialMeta={...commercialMeta,anchor_value:Number(item.anchor_value||0),machine_name:item.machine_name||'',payment_options:item.payment_options||[],machine_fee_value:Number(item.machine_fee_value||0),net_profit_value:Number(item.net_profit_value||0),entry_amount:Number(item.entry_amount||0)};
      cardSaved={installments:Number(item.card_installments||1),mode:item.card_interest_mode||'cash',total:Number(item.card_total_value||0)};
    }
    paintMachineSelect?.();

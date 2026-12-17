@@ -142,6 +142,18 @@ html[data-theme="light"] .dbm-machine-panel .profit-grid :is(input,select){backg
           </div>
         </dialog>
       </div>
+      <div class="dbm-payopts" id="dbmPayOpts">
+        <div class="dbm-payopts-head"><div><strong>💳 Outras formas de pagamento</strong><small>Opções que o cliente pode escolher. Aparecem na mensagem do cliente, no resumo interno e no PDF.</small></div><button type="button" class="secondary-button" id="dbmPayOptAdd" data-confirm-ignore="1">+ Adicionar forma</button></div>
+        <div id="dbmPayOptList"></div>
+      </div>
+      <style>
+        .dbm-payopts{border:1px solid var(--line,#2a3b5c);border-radius:14px;padding:12px;margin:12px 0;display:grid;gap:10px}
+        .dbm-payopts-head{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}.dbm-payopts-head small{display:block;opacity:.75}
+        .dbm-payopt-row{display:grid;grid-template-columns:1.4fr .6fr 1fr auto;gap:8px;align-items:end}
+        .dbm-payopt-row label{display:grid;gap:4px;font-size:.85em}.dbm-payopt-row small{grid-column:1/-1;opacity:.75}
+        .dbm-payopt-del{min-height:40px;border-radius:10px;border:1px solid #c0392b;background:transparent;color:#e74c3c;cursor:pointer;padding:0 12px}
+        @media(max-width:620px){.dbm-payopt-row{grid-template-columns:1fr 1fr}}
+      </style>
       <div class="dbm-anchor-panel">
         <label>Valor de comparação / ancoragem (R$)<input name="anchor_value" id="profitAnchorValue" inputmode="decimal" type="text" placeholder="Ex.: 8.698,00"></label>
         <div class="dbm-anchor-results"><span>Economia para o cliente: <strong id="profitAnchorSaving">—</strong></span><span id="profitAnchorPercent">0,00%</span></div>
@@ -232,6 +244,47 @@ html[data-theme="light"] .dbm-machine-panel .profit-grid :is(input,select){backg
   // Taxa total cobrada pela máquina = taxa fixa da faixa + taxa variável da parcela.
   const selectedRate = () => Math.round((selectedVariable() + selectedFixed())*10000)/10000;
   const cardRate = (n) => { const t=currentMachine(); return Math.round((Number(t?.rates?.[String(n)] ?? 0) + fixedRateFor(t, n))*10000)/10000; };
+  // FORMAS_PAGAMENTO_20261217: lista de formas de pagamento para o cliente.
+  const payOptList = document.getElementById('dbmPayOptList');
+  function payOptAuto(row){
+    const modeSel=row.querySelector('[data-po="mode"]'), timesInp=row.querySelector('[data-po="installments"]');
+    const n=modeSel.value==='cash'?1:Math.max(1,Math.min(24,Number(timesInp.value)||1));
+    timesInp.disabled=modeSel.value==='cash';
+    const base=typeof cashSale==='function'?cashSale():0;
+    if(modeSel.value!=='with_interest')return base;
+    const rate=cardRate(n); if(!(rate>0&&rate<100))return base;
+    return Math.round(base/(1-rate/100)*100)/100;
+  }
+  function payOptRefresh(row){
+    const totalInp=row.querySelector('[data-po="total"]'), info=row.querySelector('[data-po="info"]');
+    if(totalInp.dataset.manual!=='1')totalInp.value=dec(payOptAuto(row));
+    const mode=row.querySelector('[data-po="mode"]').value, n=mode==='cash'?1:Math.max(1,Number(row.querySelector('[data-po="installments"]').value)||1);
+    const total=num(totalInp.value);
+    info.textContent=mode==='cash'?`Cliente paga ${money(total)} à vista.`:`${n}x de ${money(total/n)} ${mode==='no_interest'?'sem juros':'com juros'} • total ${money(total)}${mode==='with_interest'?` (taxa ${dec(cardRate(n))}%)`:''}`;
+  }
+  function addPayOpt(opt={}){
+    const row=document.createElement('div');row.className='dbm-payopt-row';
+    row.innerHTML=`<label>Forma<select data-po="mode"><option value="cash">À vista (Pix)</option><option value="no_interest">Cartão sem juros</option><option value="with_interest">Cartão com juros</option></select></label>`+
+      `<label>Vezes<input type="number" min="1" max="24" data-po="installments" value="${Number(opt.installments)||(opt.mode==='cash'?1:10)}"></label>`+
+      `<label>Total (R$)<input type="text" inputmode="decimal" data-po="total" value=""></label>`+
+      `<button type="button" class="dbm-payopt-del" data-confirm-ignore="1" title="Remover">✕</button><small data-po="info"></small>`;
+    row.querySelector('[data-po="mode"]').value=opt.mode||'with_interest';
+    const totalInp=row.querySelector('[data-po="total"]');
+    if(Number(opt.total)>0){totalInp.value=dec(Number(opt.total));totalInp.dataset.manual=opt.manual===false?'0':'1';}
+    totalInp.addEventListener('input',()=>{totalInp.dataset.manual=totalInp.value.trim()?'1':'0';payOptRefresh(row);});
+    row.querySelectorAll('[data-po="mode"],[data-po="installments"]').forEach(el=>el.addEventListener('input',()=>{totalInp.dataset.manual='0';payOptRefresh(row);}));
+    row.querySelector('.dbm-payopt-del').addEventListener('click',()=>row.remove());
+    payOptList.append(row);payOptRefresh(row);
+  }
+  function payOptCollect(){
+    return Array.from(payOptList.querySelectorAll('.dbm-payopt-row')).map(row=>{
+      const mode=row.querySelector('[data-po="mode"]').value;
+      return {mode, installments:mode==='cash'?1:Math.max(1,Number(row.querySelector('[data-po="installments"]').value)||1), total:num(row.querySelector('[data-po="total"]').value)};
+    }).filter(o=>o.total>0);
+  }
+  document.getElementById('dbmPayOptAdd')?.addEventListener('click',()=>addPayOpt({}));
+  // Lucro, margem ou máquina mudou: recalcula as formas que não foram digitadas à mão.
+  document.getElementById('profitForm')?.addEventListener('input',e=>{if(!e.target.closest('#dbmPayOptList'))payOptList.querySelectorAll('.dbm-payopt-row').forEach(payOptRefresh);});
   function updateMachineInputs(){
     const machine=currentMachine();
     const logoEl=document.getElementById('profitMachineLogo');
@@ -453,6 +506,7 @@ html[data-theme="light"] .dbm-machine-panel .profit-grid :is(input,select){backg
     // Dados de ancoragem por cotação, salvos no campo de metadados comerciais.
     let metadata={};try{metadata=JSON.parse(btn.dataset.commercialMeta||'{}')}catch(_){}
     anchorInput.value=Number(metadata.anchor_value||0)>0?dec(metadata.anchor_value):'';
+    payOptList.replaceChildren();(Array.isArray(metadata.payment_options)?metadata.payment_options:[]).forEach(opt=>addPayOpt(opt));
     entryInput.value=dec(Math.max(0,Number(metadata.entry_amount||0)));
     refreshMachines(metadata.machine_name||'Mercado Pago');
     machineEnabled.checked=false;
@@ -722,7 +776,7 @@ html[data-theme="light"] .dbm-machine-panel .profit-grid :is(input,select){backg
       btn.dataset.cardMode = item.card_interest_mode || 'cash';
       btn.dataset.cardTotal = String(item.card_total_value ?? Math.max(0,Number(item.sale_value ?? item.cost ?? 0)-Number(item.entry_amount||0)));
       btn.dataset.cardDifference = String(item.card_difference_value || 0);
-      btn.dataset.commercialMeta = JSON.stringify({anchor_value:item.anchor_value||0,machine_name:item.machine_name||'',entry_amount:item.entry_amount||0});
+      btn.dataset.commercialMeta = JSON.stringify({anchor_value:item.anchor_value||0,machine_name:item.machine_name||'',entry_amount:item.entry_amount||0,payment_options:item.payment_options||[]});
       document.querySelectorAll(`.dbm-quick-entry[data-quote-id="${Number(item.quote_id)}"]`).forEach(field=>{field.value=money(Number(item.entry_amount||0))});
       btn.textContent = item.removed || Number(item.profit_value || 0) <= 0 ? 'Adicionar lucro' : 'Editar lucro';
     });
@@ -801,6 +855,7 @@ html[data-theme="light"] .dbm-machine-panel .profit-grid :is(input,select){backg
       data.set('card_installments', String(finance.times));
       data.set('card_value_source', cardValueSource.value || 'total');
       data.set('anchor_value', String(num(anchorInput.value)));
+      data.set('payment_options_json', JSON.stringify(payOptCollect()));
       data.set('machine_name', machineSelect.value || '');
       data.set('machine_fee_value', document.getElementById('profitFeeValue').value || '0');
       data.set('net_profit_value', document.getElementById('profitNetValue').value || '0');

@@ -113,8 +113,52 @@ def commercial_meta_json(value) -> str:
         "anchor_value": parse_number(meta.get("anchor_value")),
         "machine_name": str(meta.get("machine_name") or "")[:120],
         "entry_amount": parse_number(meta.get("entry_amount")),
+        "payment_options": payment_options(meta),
     }
     return json.dumps(safe, ensure_ascii=False)
+
+
+PAYMENT_OPTION_MODES = {"cash", "no_interest", "with_interest"}
+
+
+def payment_options(value) -> list[dict]:
+    """FORMAS_PAGAMENTO_20261217: opções de pagamento extras salvas no lucro."""
+    raw = commercial_meta(value).get("payment_options") if not isinstance(value, list) else value
+    out: list[dict] = []
+    if not isinstance(raw, list):
+        return out
+    for item in raw[:6]:
+        if not isinstance(item, dict):
+            continue
+        mode = str(item.get("mode") or "")
+        if mode not in PAYMENT_OPTION_MODES:
+            continue
+        try:
+            times = int(float(str(item.get("installments") or 1).replace(",", ".")))
+        except ValueError:
+            times = 1
+        times = 1 if mode == "cash" else max(1, min(24, times))
+        total = round(max(0.0, parse_number(item.get("total"))), 2)
+        if total <= 0:
+            continue
+        out.append({"mode": mode, "installments": times, "total": total})
+    return out
+
+
+def _brl(value: float) -> str:
+    return "R$ " + f"{float(value or 0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def payment_option_lines(value) -> list[str]:
+    lines = []
+    for opt in payment_options(value):
+        n, total = opt["installments"], opt["total"]
+        if opt["mode"] == "cash":
+            lines.append(f"À vista no Pix: {_brl(total)}")
+        else:
+            word = "sem juros" if opt["mode"] == "no_interest" else "com juros"
+            lines.append(f"{n}x de {_brl(total / n)} {word}" + (f" (total {_brl(total)})" if n > 1 else ""))
+    return lines
 
 
 def entry_amount(value) -> float:
@@ -251,6 +295,7 @@ templates.env.globals["iata_city_groups"] = IATA_CITY_GROUPS
 templates.env.filters["percent_br"] = percent_br
 templates.env.filters["commercial_meta"] = commercial_meta
 templates.env.filters["commercial_meta_json"] = commercial_meta_json
+templates.env.filters["payment_option_lines"] = payment_option_lines
 templates.env.filters["entry_amount"] = entry_amount
 templates.env.filters["date_br"] = date_br
 templates.env.filters["date_time_br"] = date_time_br

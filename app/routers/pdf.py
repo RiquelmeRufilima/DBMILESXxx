@@ -278,8 +278,11 @@ async def save_preview_settings(quote_id: int, request: Request, db: Session = D
     if quote.commercial is None:
         db.add(commercial)
     commercial.sale_value = sale_value
+    # Não apaga os metadados comerciais (entrada, ancoragem, formas de pagamento).
     if settings.custom_notes:
-        commercial.observations = settings.custom_notes
+        from ..web import commercial_meta as _commercial_meta
+        if not _commercial_meta(commercial.observations):
+            commercial.observations = settings.custom_notes
 
     db.commit()
     flash(request, "Prévia e opções do PDF salvas.", "success")

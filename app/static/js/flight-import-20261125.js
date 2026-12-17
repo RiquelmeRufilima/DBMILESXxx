@@ -142,6 +142,9 @@
   }
 
   function calcField(kind) {
+    // ABA_PAGANTE_20261217: na aba Pagante o leitor preenche só o valor cheio.
+    var mode = document.getElementById('calcModeInput');
+    if (mode && mode.value === 'pagante') return kind === 'cash' ? document.getElementById('paganteValorCheio') : null;
     var inputs = Array.prototype.slice.call(document.querySelectorAll('#quoteForm [name^="field_"]')).filter(function (i) { return i.type !== 'hidden' && !i.disabled && i.name !== 'field_bagagem_unitaria'; });
     function key(i) { return i.name.slice(6).toLowerCase(); }
     function label(i) { return String((i.closest('label') || {}).textContent || '').toLowerCase(); }
@@ -192,7 +195,7 @@
       (calcField('tax') ? row('Taxas (R$)', 'taxes', result.taxes != null ? brl(result.taxes) : '', 'text', ' inputmode="decimal"') : '') +
       (calcField('cashPlus') ? row('Dinheiro junto com os pontos (R$)', 'cashPlus', result.cash_with_points != null ? brl(result.cash_with_points) : '', 'text', ' inputmode="decimal"') : '') +
       (calcField('full') ? row('Valor cheio na companhia (R$) — só resumo interno', 'full', result.cash_price != null && result.miles == null && !calcField('cash') ? brl(result.cash_price) : '', 'text', ' inputmode="decimal"') : '') +
-      (calcField('cash') ? row(/valor_gol/.test((calcField('cash') || {}).name || '') ? 'Valor cheio da GOL — tarifa (R$)' : 'Valor da passagem (R$)', 'cash', result.cash_price != null && result.miles == null ? brl(result.cash_price) : '', 'text', ' inputmode="decimal"') : '') +
+      (calcField('cash') ? row(/valor_gol|pagante_valor_cheio/.test((calcField('cash') || {}).name || '') ? 'Valor cheio na companhia (R$)' : 'Valor da passagem (R$)', 'cash', result.cash_price != null && result.miles == null ? brl(result.cash_price) : '', 'text', ' inputmode="decimal"') : '') +
       row('Tarifa', 'fare', result.fare_brand || '', 'text') +
       row('Classe', 'cabin', result.cabin || '', 'text') +
       '</div>' + (!calcField('miles') && result.miles != null ? '<p class="dbm-fi-note">Milhas lidas: ' + intBR(result.miles) + ' (este tipo de cálculo não tem campo de milhas).</p>' : '') +
