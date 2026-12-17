@@ -1,0 +1,17 @@
+/* DBMILESX - aviso de histórico da equipe atualizado / banco isolado */
+.dbm-team-sync-banner{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:12px;padding:11px 12px 11px 16px;border-radius:999px;background:#0e2a44;color:#eaf6ff;border:1px solid rgba(80,180,240,.45);box-shadow:0 14px 40px rgba(0,0,0,.35);font-size:.86rem;font-weight:700;max-width:calc(100vw - 24px)}
+.dbm-team-sync-banner[hidden]{display:none}
+.dbm-team-sync-dot{width:9px;height:9px;border-radius:50%;background:#34d399;box-shadow:0 0 0 4px rgba(52,211,153,.18);flex:none;animation:dbmTeamPulse 1.6s ease-in-out infinite}
+.dbm-team-sync-btn{border:0;border-radius:999px;padding:8px 14px;background:#2f8ee8;color:#fff;font:inherit;font-weight:800;cursor:pointer}
+.dbm-team-sync-btn:hover{background:#1f7bd3}
+.dbm-team-sync-close{border:0;background:transparent;color:#9fb6cc;font-size:1.2rem;line-height:1;cursor:pointer;padding:2px 6px}
+@keyframes dbmTeamPulse{50%{box-shadow:0 0 0 7px rgba(52,211,153,.06)}}
+.dbm-team-isolated{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 14px;border-radius:12px;background:rgba(217,119,6,.13);border:1px solid rgba(217,119,6,.45);color:#ffd9a3;font-size:.84rem}
+.dbm-team-isolated strong{color:#ffe7c2}
+.dbm-team-isolated a{color:#ffd28a;font-weight:800}
+html[data-theme="light"] .dbm-team-sync-banner{background:#fff;color:#12314d;border-color:#9cc9ef}
+html[data-theme="light"] .dbm-team-sync-close{color:#5d7891}
+html[data-theme="light"] .dbm-team-isolated{background:#fff6e8;border-color:#f0b766;color:#7a4a05}
+html[data-theme="light"] .dbm-team-isolated strong{color:#5c3700}
+html[data-theme="light"] .dbm-team-isolated a{color:#9a5b00}
+@media(max-width:600px){.dbm-team-sync-banner{bottom:76px;border-radius:16px;font-size:.8rem}}

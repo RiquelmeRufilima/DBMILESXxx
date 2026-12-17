@@ -1,0 +1,40 @@
+/* DBMILESX - Preencher pacote/hospedagem/acompanhamentos por print ou PDF */
+.dbm-si{display:grid;gap:8px;margin:0 0 14px;padding:12px;border-radius:14px;border:1px solid color-mix(in srgb,var(--cyan,#26c5e6) 35%,var(--border,#315273));background:color-mix(in srgb,var(--cyan,#26c5e6) 6%,transparent)}
+.dbm-si-drop{display:grid;gap:3px;text-align:center;padding:14px 12px;border:2px dashed color-mix(in srgb,var(--cyan,#26c5e6) 55%,var(--border,#315273));border-radius:12px;cursor:pointer}
+.dbm-si-drop:hover,.dbm-si-drop:focus-visible,.dbm-si-drop.is-over{background:color-mix(in srgb,var(--cyan,#26c5e6) 12%,transparent);outline:none}
+.dbm-si-drop span{font-size:.76rem;color:var(--muted,#9fb6cc)}
+.dbm-si kbd{font:inherit;font-size:.75em;padding:0 5px;border-radius:4px;border:1px solid var(--border,#315273)}
+.dbm-si.is-busy .dbm-si-drop{opacity:.55;pointer-events:none}
+.dbm-si-files{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.dbm-si-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 4px 4px 9px;border-radius:999px;border:1px solid var(--border,#315273);font-size:.76rem}
+.dbm-si-chip button{border:0;background:none;color:var(--muted,#9fb6cc);cursor:pointer;font-size:1rem}
+.dbm-si-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}.dbm-si-bar span{display:block;height:100%;width:3%;background:var(--cyan,#26c5e6);transition:width .2s}
+.dbm-si-status{margin:0;font-size:.82rem;font-weight:700;min-height:1em}
+.dbm-si-status[data-kind=ok]{color:#34d399}.dbm-si-status[data-kind=warn]{color:#fbbf24}.dbm-si-status[data-kind=error]{color:#f87171}
+.dbm-si-review{display:grid;gap:10px}
+.dbm-si-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.dbm-si-field{display:grid!important;gap:3px;font-size:.74rem;color:var(--muted,#9fb6cc);margin:0}
+.dbm-si-field>span{display:flex;align-items:center;gap:6px}.dbm-si-field>span input{width:auto!important;margin:0}
+.dbm-si-field.has-value>span{color:var(--text,#fff);font-weight:700}
+.dbm-si-raw summary{cursor:pointer;font-size:.76rem;color:var(--muted,#9fb6cc)}
+.dbm-si-raw pre{max-height:180px;overflow:auto;white-space:pre-wrap;font-size:.7rem;padding:8px;border-radius:8px;background:rgba(0,0,0,.2)}
+.dbm-si-actions{display:flex;gap:8px;flex-wrap:wrap}
+.dbm-si-filled{outline:2px solid #34d399!important;outline-offset:1px}
+/* Itinerário: incluir voos via imagem */
+.dbm-it-card{display:grid;gap:8px;padding:10px;border-radius:12px;border:1px solid var(--border,#315273);background:rgba(255,255,255,.02)}
+.dbm-it-card header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:.82rem}
+.dbm-it-card header label{display:flex;align-items:center;gap:6px;margin:0}.dbm-it-card header input{width:auto!important;margin:0}
+.dbm-it-card header span{color:var(--muted,#9fb6cc);font-weight:700}
+.dbm-si-field select{width:100%}
+.itin-image-button{display:inline-flex;align-items:center;gap:5px}
+/* Pagamento para a mensagem do cliente */
+.dbm-pay{margin-top:14px;padding:12px;border-radius:14px;border:1px dashed var(--border,#315273)}
+.dbm-pay h3{margin:0 0 8px;font-size:.95rem}.dbm-pay h3 small{font-weight:400;color:var(--muted,#9fb6cc)}
+.dbm-pkg-conn{margin-top:6px}
+.cm-box .dbm-pay,.dbm-pay{margin-top:12px;padding:12px;border-radius:12px;border:1px dashed color-mix(in srgb,var(--cyan,#26c5e6) 45%,var(--border,#315273));background:rgba(255,255,255,.02)}
+.dbm-pay-head{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.dbm-pay-head span{font-size:.76rem;color:var(--muted,#9fb6cc)}
+.dbm-pay-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.dbm-pay-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dbm-pay-grid label{display:grid;gap:4px;margin:0;font-size:.78rem}
+.dbm-pay-preview{margin:8px 0 0;font-size:.8rem;font-weight:700;color:#34d399;min-height:1em}
