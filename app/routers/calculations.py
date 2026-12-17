@@ -45,6 +45,9 @@ from ..services.schema_migrations import ensure_runtime_schema
 from ..services.quote_activity import record_quote_activity, publish_quote_activity
 from ..web import context, flash, templates
 
+# VALOR_CHEIO_E_CALCULADO_20261217: a tela confere se o servidor já tem esta versão.
+templates.env.globals["VALOR_MANUAL_OK"] = True
+
 router = APIRouter(prefix="/calculations", tags=["calculations"])
 logger = logging.getLogger(__name__)
 _ACTIVITY_TABLE_AVAILABLE: bool | None = None
@@ -1520,6 +1523,11 @@ def _field_semantic_type(field: CalculationField | Any) -> str:
     )):
         return "money"
     return explicit or "number"
+
+
+PONTOS_DINHEIRO_KEYS = {"azul_pontos_dinheiro", "azulpelomundo_pontos_dinheiro"}
+# Campos da Azul Pontos + Dinheiro que continuam no cálculo, mas não aparecem na tela.
+PONTOS_DINHEIRO_HIDDEN_FIELDS = {"desconto_taxa", "taxa_resgate_por_pax_trecho", "numero_trechos"}
 
 
 def _parse_money_field(value: Any, *, field_name: str = "valor") -> float:
@@ -4000,6 +4008,30 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
                 flash(request, str(exc), "error")
                 return RedirectResponse(f"/calculations/new?group_id={group.id}&variant_key={variant_key}&airline_id={airline.id}&type_id={calc_type.id}", status_code=303)
 
+    # AZUL_PD_TRECHOS_20261217: na Azul Pontos + Dinheiro o desconto de 10% e a
+    # taxa de resgate por pax/trecho continuam valendo, mas não aparecem na tela;
+    # o número de trechos vem da própria opção (ida = 1, ida e volta = 2...).
+    if not is_skip_record and calc_type.legacy_key in PONTOS_DINHEIRO_KEYS and not str(form.get("field_numero_trechos") or "").strip():
+        legs = len(selected_segments or []) or (2 if scope_key == "round_trip" else 1)
+        values["numero_trechos"] = str(max(1, legs))
+
+    # VALOR_CHEIO_E_CALCULADO_20261217: em programas de milhas, o agente pode
+    # anotar o valor cheio na companhia (só aparece no resumo interno) e o valor
+    # já calculado (se preenchido, é ele que vira o custo da opção).
+    manual_values: dict[str, float] = {}
+    if not is_skip_record:
+        for form_key, label in (("valor_cheio_cia", "valor cheio na companhia"), ("valor_ja_calculado", "valor já calculado")):
+            raw_manual = str(form.get(form_key) or "").strip()
+            if not raw_manual:
+                continue
+            try:
+                amount = float(_parse_money_field(raw_manual, field_name=label))
+            except ValueError as exc:
+                flash(request, str(exc), "error")
+                return RedirectResponse(f"/calculations/new?group_id={group.id}&variant_key={variant_key}&airline_id={airline.id}&type_id={calc_type.id}", status_code=303)
+            if amount > 0:
+                manual_values[form_key] = round(amount, 2)
+
     if not is_skip_record and (calc_type.legacy_key == "american_milhas" or (airline.slug == "american" and any(field.key == "rota_american" for field in fields))):
         route_fees = {
             "Brasil ↔ EUA": 100.0,
@@ -4112,6 +4144,8 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
     }
     if extra_fees:
         values["_meta"]["extra_fees"] = extra_fees
+    for manual_key, manual_amount in manual_values.items():
+        values["_meta"][manual_key] = str(manual_amount)
 
     try:
         segment_bags: list[int] = []
@@ -4249,6 +4283,19 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
             result.total = round(result.total + extra_baggage_cost, 2)
             result.baggage_total = round(result.baggage_total + extra_baggage_cost, 2)
             result.breakdown["bagagens_adicionais_itinerario"] = extra_baggage_cost
+
+    if not is_skip_record and manual_values.get("valor_ja_calculado"):
+        manual_base = manual_values["valor_ja_calculado"]
+        system_base = round(float(result.base or 0), 2)
+        result.total = round(float(result.total or 0) - system_base + manual_base, 2)
+        result.base = manual_base
+        result.breakdown.update({
+            "valor_base_sistema": system_base,
+            "valor_ja_calculado": manual_base,
+            "valor_base": manual_base,
+        })
+    if not is_skip_record and manual_values.get("valor_cheio_cia"):
+        result.breakdown["valor_cheio_cia"] = manual_values["valor_cheio_cia"]
 
     quote = existing_option
     if quote is None:
@@ -4620,7 +4667,7 @@ def _combined_internal_parts(db: Session, user, quote) -> list[dict[str, Any]]:
                 breakdown = {}
             values: dict[str, Any] = {k: v for k, v in data.items() if not str(k).startswith("_") and isinstance(v, (str, int, float)) and not isinstance(v, bool)}
             meta = data.get("_meta") if isinstance(data.get("_meta"), dict) else {}
-            for key in ("extra_bags_outbound", "extra_bags_return", "extra_bags_segments", "bag_price_scope", "extra_fees", "extra_name", "extra_value", "included_bags_per_passenger", "fare_brand"):
+            for key in ("extra_bags_outbound", "extra_bags_return", "extra_bags_segments", "bag_price_scope", "extra_fees", "extra_name", "extra_value", "included_bags_per_passenger", "fare_brand", "valor_cheio_cia", "valor_ja_calculado"):
                 if key in meta:
                     values[f"_meta_{key}"] = meta[key]
             skip_fin = data.get("_skip_financial") if isinstance(data.get("_skip_financial"), dict) else {}

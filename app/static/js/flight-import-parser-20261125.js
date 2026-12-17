@@ -41,7 +41,19 @@
   function monthNum(word) { var w = stripAccents(String(word).toLowerCase()).replace(/\.$/, ''); return MONTHS[w] || MONTHS[w.slice(0, 3)] || 0; }
 
   // Corrige trocas comuns do OCR dentro de números (O→0, l/I→1, S→5...).
+  // LEITURA_MELHORADA_20261217: o OCR troca 0 por O e 1 por l/I/| em números
+  // ("1O/O2/2027", "O9:l5", "lh35", "12.5OO", "R$ 45,9O"). Só mexe em pedaços
+  // que já têm algarismo e são feitos só de dígitos, essas letras e separadores.
+  function fixNumberWords(s) {
+    return s.replace(/(^|[^A-Za-z0-9])((?:[0-9OoIl|]+[.,:\/h]?){1,6})(?=$|[^A-Za-z0-9])/g, function (all, pre, w) {
+      if (!/\d/.test(w) || !/[OoIl|]/.test(w)) return all;
+      var letters = (w.match(/[OoIl|]/g) || []).length, digits = (w.match(/\d/g) || []).length;
+      if (letters > digits + 1) return all;                 // "Il", "lO" sozinhos: texto
+      return pre + w.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1');
+    });
+  }
   function fixDigits(s) {
+    s = fixNumberWords(s);
     // Horários com letra O no lugar de zero: "O6:OO" -> "06:00"
     s = s.replace(/(^|[^A-Za-z0-9])([0-9Oo]{1,2}\s?:\s?[0-9Oo]{2})(?![A-Za-z0-9])/g, function (all, pre, t) {
       return /\d/.test(t) ? pre + t.replace(/[Oo]/g, '0') : all;
@@ -96,9 +108,9 @@
     }
     re = /\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/g;
     while ((m = re.exec(text))) push(m.index, Number(m[3]), Number(m[2]), Number(m[1]), m[0].length);
-    re = new RegExp('\\b(\\d{1,2})(?:º|°)?\\s*(?:de\\s+)?' + MONTH_RE + '\\.?(?:\\s*(?:de\\s+|,\\s*)?(\\d{4}))?', 'gi');
+    re = new RegExp('(?:^|(?<=[^\\d]))(\\d{1,2})(?:º|°)?[ \\t]*(?:de[ \\t]+)?' + MONTH_RE + '\\.?(?![a-z])(?:[ \\t]*(?:de[ \\t]+|,[ \\t]*)?(\\d{4}))?', 'gi');
     while ((m = re.exec(text))) push(m.index, m[3] ? Number(m[3]) : 0, monthNum(m[2]), Number(m[1]), m[0].length);
-    re = new RegExp('\\b' + MONTH_RE + '\\.?\\s+(\\d{1,2})\\b(?:,?\\s*(\\d{4}))?', 'gi');
+    re = new RegExp('\\b' + MONTH_RE + '\\.?[ \\t]+(\\d{1,2})\\b(?![:h.]\\d)(?:,?[ \\t]*(\\d{4}))?', 'gi');
     while ((m = re.exec(text))) push(m.index, m[3] ? Number(m[3]) : 0, monthNum(m[1]), Number(m[2]), m[0].length);
     return out.sort(function (a, b) { return a.index - b.index; });
   }
@@ -112,7 +124,7 @@
       var idx = m.index + m[1].length;
       if (/^\s?(min|m\b|mins)/i.test(after)) continue;          // 3h20min = duração
       if (/[hH]/.test(sep) && hour.length < 2) continue;         // 3h20 = duração
-      if (sep === '.' && /^\s?\d/.test(after)) continue;
+      if (sep === '.' && /^\s?[.\/-]?\d/.test(after)) continue;   // 12.05.2027 = data
       var ctx = text.slice(Math.max(0, idx - 12), idx).toLowerCase();
       if (/dura[cç][aã]o|tempo|total\s*$/.test(ctx) && /[hH]/.test(sep)) continue;
       if (/r\$\s*$/i.test(text.slice(Math.max(0, idx - 4), idx))) continue;
@@ -143,7 +155,7 @@
   }
 
   // Palavras que dizem se um tempo é a DURAÇÃO TOTAL ou a ESPERA numa conexão.
-  var WAIT_WORDS = /(paradas?|conex(?:[õo]es|[ãa]o)|escalas?|esperas?|layovers?|stopovers?|aguardo|troca\s+de\s+avi[ãa]o|tempo\s+(?:de|da|na|em)\s+(?:parada|conex[ãa]o|escala|espera))/i;
+  var WAIT_WORDS = /(paradas?|conex(?:[õo]es|[ãa]o)|escalas?|esperas?|layovers?|stopovers?|aguard(?:o|ar|e|ando)|intervalo|troca\s+de\s+(?:avi[ãa]o|aeronave)|tempo\s+(?:de|da|na|em)\s+(?:parada|conex[ãa]o|escala|espera))/i;
   var TOTAL_WORDS = /(dura[cç][ãa]o|tempo\s+(?:total|de\s+voo|de\s+viagem)|total\s+(?:de\s+)?(?:viagem|voo)|travel\s+time|duration)/i;
   function durationKind(text, index, end) {
     var lineStart = text.lastIndexOf('\n', index - 1) + 1;
@@ -240,6 +252,7 @@
       var currency = /R\$|BRL/.test(m[1]) ? 'BRL' : (/€|EUR/.test(m[1]) ? 'EUR' : 'USD');
       out.push({
         index: m.index, end: re.lastIndex, value: parseMoneyBR(m[2]), currency: currency,
+        taxWord: /taxa|taxas|embarque|\btax|impost|fee/.test(near),
         tax: /taxa|taxas|embarque|\btax|impost|fee/.test(near) || /(milhas|pontos|pts|miles)\s*\+\s*$/i.test(text.slice(Math.max(lineStart, m.index - 25), m.index)) || /^\s*\+/.test(text.slice(Math.max(lineStart, m.index - 3), m.index)),
         total: /total|valor\s+final|a\s+pagar|pre[cç]o\s+final/.test(around),
         perPax: /por\s+(adulto|passageiro|pessoa)|\/\s*(adulto|pessoa|pax)/.test(near),
@@ -416,6 +429,7 @@
       miles: findMiles(text),
       money: findMoney(text)
     };
+    tokens.times = tokens.times.filter(function (t) { return !tokens.dates.some(function (d) { return t.index >= d.index && t.index < d.end; }); });
     var blocks = splitBlocks(text, segs, tokens, ctx);
     var warnings = [];
     var headerDates = tokens.dates.filter(function (d) { return d.index < blocks[0].start; });
@@ -503,10 +517,16 @@
       return allMiles[0].value;
     })() : null;
     if (miles !== null) result.miles = miles;
+    // "18.900 pontos + R$ 320,00" e, em outra linha, "Taxas e impostos R$ 62,14":
+    // o primeiro é o dinheiro (Azul Pontos + Dinheiro); a taxa é o que tem a palavra.
+    var labeledTax = tokens.money.filter(function (x) { return x.taxWord && x.currency === 'BRL'; });
+    if (labeledTax.length) tokens.money.forEach(function (x) { if (x.tax && !x.taxWord) { x.tax = false; x.cashPlus = true; } });
     var taxList = tokens.money.filter(function (x) { return x.tax && x.currency === 'BRL'; });
     var tax = sumOrTotal(taxList, taxPerBlock.length === blocks.length ? taxPerBlock : []);
     if (tax !== null) result.taxes = tax;
     var cash = tokens.money.filter(function (x) { return !x.tax && x.currency === 'BRL' && x.value > 0; });
+    var plusCash = cash.filter(function (x) { return x.cashPlus; });
+    if (plusCash.length) result.cash_with_points = plusCash.reduce(function (a, x) { return a + x.value; }, 0);
     if (cash.length) {
       var tot = cash.filter(function (x) { return x.total; });
       result.cash_price = (tot.length ? tot[tot.length - 1] : cash.reduce(function (a, b) { return b.value > a.value ? b : a; })).value;

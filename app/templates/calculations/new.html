@@ -8,8 +8,8 @@
 <script defer src="/static/js/extra-fees-20261124.js?v=1"></script>
 <link rel="stylesheet" href="/static/css/flight-import-20261125.css?v=2">
 <script defer src="/static/js/ocr-prep-20261125.js?v=2"></script>
-<script defer src="/static/js/flight-import-parser-20261125.js?v=4"></script>
-<script defer src="/static/js/flight-import-20261125.js?v=10"></script>
+<script defer src="/static/js/flight-import-parser-20261125.js?v=5"></script>
+<script defer src="/static/js/flight-import-20261125.js?v=11"></script>
 <link rel="stylesheet" href="/static/css/quote-new-ux.css?v=20261029">
 <link rel="stylesheet" href="/static/css/dbm-message-settings-20261103.css?v=20261103.7">
 <style>
@@ -816,8 +816,12 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
         {% if not fields_to_render %}
           <div class="notice-card warning span-2"><strong>Campos de cálculo não carregados.</strong><br>Abra Programas e confira se essa companhia tem pelo menos um tipo de cálculo com campos cadastrados.</div>
         {% endif %}
+        {% set pd_hidden = selected_type and selected_type.legacy_key in ['azul_pontos_dinheiro', 'azulpelomundo_pontos_dinheiro'] %}
         {% for field in fields_to_render %}
-          {% if field.key == 'bagagem_unitaria' %}{# exibido no bloco 3 - Bagagens #}{% else %}
+          {% if pd_hidden and field.key in ['desconto_taxa', 'taxa_resgate_por_pax_trecho', 'numero_trechos'] %}
+            {# AZUL_PD_TRECHOS_20261217: continuam no cálculo, mas ficam escondidos; trechos é automático #}
+            {% if field.key != 'numero_trechos' %}<input type="hidden" name="field_{{ field.key }}" value="{{ field.default_value or '0' }}">{% endif %}
+          {% elif field.key == 'bagagem_unitaria' %}{# exibido no bloco 3 - Bagagens #}{% else %}
           {% set saved_value = (field_display_values or {}).get(field.key, field_values.get(field.key, field.default_value or '0')) %}
           <label>{{ field.label }}
             {% if field.field_type == 'select' %}
@@ -834,6 +838,22 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
           </label>
           {% endif %}
         {% endfor %}
+        {% set miles_keys = (fields_to_render | selectattr('field_type', 'equalto', 'miles') | list) %}
+        {% set sem = field_semantic_types or {} %}
+        {% set ns_m = namespace(has=(miles_keys|length) > 0) %}
+        {% for f in fields_to_render %}{% if sem.get(f.key) == 'miles' or f.key in ['milhas', 'pontos'] %}{% set ns_m.has = true %}{% endif %}{% endfor %}
+        {% if ns_m.has %}
+          {# VALOR_CHEIO_E_CALCULADO_20261217 #}
+          {% if not VALOR_MANUAL_OK %}<div class="notice-card warning span-2" data-servidor-desatualizado>⚠️ <strong>O DBMILESX está rodando a versão antiga.</strong> Os campos abaixo não vão ser salvos até você fechar e abrir o sistema de novo (use o REINICIAR_DBMILESX.bat ou reinicie o PC).</div>{% endif %}
+          <label class="dbm-manual-value">💳 Valor cheio na companhia <span class="muted">(só mensagem interna)</span>
+            <input type="text" inputmode="decimal" data-field-type="money" name="valor_cheio_cia" value="{{ (option_meta or {}).get('valor_cheio_cia', '') }}" placeholder="0,00" autocomplete="off">
+            <small>Apenas para comparação no resumo interno. Não entra no custo.</small>
+          </label>
+          <label class="dbm-manual-value">✅ Valor já calculado <span class="muted">(opcional)</span>
+            <input type="text" inputmode="decimal" data-field-type="money" name="valor_ja_calculado" value="{{ (option_meta or {}).get('valor_ja_calculado', '') }}" placeholder="Deixe vazio para calcular" autocomplete="off">
+            <small>Se preenchido, este valor vira o custo da opção no lugar do cálculo (bagagens e custos extras continuam somando).</small>
+          </label>
+        {% endif %}
         </div>
       </div>
 

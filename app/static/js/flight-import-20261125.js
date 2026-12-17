@@ -147,8 +147,12 @@
     function label(i) { return String((i.closest('label') || {}).textContent || '').toLowerCase(); }
     if (kind === 'miles') return inputs.find(function (i) { return /^(milhas?|pontos?|avios)$/.test(key(i)); }) || inputs.find(function (i) { return /milha|ponto/.test(key(i) + ' ' + label(i)) && !/valor|taxa|pre[cç]o|milheiro|custo/.test(key(i) + ' ' + label(i)); });
     if (kind === 'tax') return inputs.find(function (i) { return /^(taxa|taxas|taxa_embarque)$/.test(key(i)); }) || inputs.find(function (i) { return /taxa/.test(key(i) + ' ' + label(i)) && !/comiss|servi|cart/.test(key(i) + ' ' + label(i)); });
+    // LEITURA_MELHORADA_20261217: Azul Pontos + Dinheiro (dinheiro junto com os pontos),
+    // GOL Deságio (só o valor cheio da tarifa; o % é o agente que coloca) e valor cheio informativo.
+    if (kind === 'cashPlus') return inputs.find(function (i) { return /^(valor_dinheiro|dinheiro)$/.test(key(i)); }) || null;
+    if (kind === 'full') return document.querySelector('#quoteForm [name="valor_cheio_cia"]');
     if (kind === 'cash') {
-      var c = inputs.filter(function (i) { return /^(valor|valor_site|tarifa|preco|valor_tarifa|valor_passagem|valor_bilhete)$/.test(key(i)); });
+      var c = inputs.filter(function (i) { return /^(valor|valor_site|valor_gol|tarifa|preco|valor_tarifa|valor_passagem|valor_bilhete)$/.test(key(i)); });
       return c.length === 1 ? c[0] : null;
     }
     return null;
@@ -186,11 +190,13 @@
     html += '<fieldset class="dbm-fi-seg"><legend>💰 Valores e tarifa</legend><div class="dbm-fi-grid">' +
       (calcField('miles') ? row('Milhas', 'miles', result.miles != null ? intBR(result.miles) : '', 'text', ' inputmode="numeric"') : '') +
       (calcField('tax') ? row('Taxas (R$)', 'taxes', result.taxes != null ? brl(result.taxes) : '', 'text', ' inputmode="decimal"') : '') +
-      (calcField('cash') ? row('Valor da passagem (R$)', 'cash', result.cash_price != null && result.miles == null ? brl(result.cash_price) : '', 'text', ' inputmode="decimal"') : '') +
+      (calcField('cashPlus') ? row('Dinheiro junto com os pontos (R$)', 'cashPlus', result.cash_with_points != null ? brl(result.cash_with_points) : '', 'text', ' inputmode="decimal"') : '') +
+      (calcField('full') ? row('Valor cheio na companhia (R$) — só resumo interno', 'full', result.cash_price != null && result.miles == null && !calcField('cash') ? brl(result.cash_price) : '', 'text', ' inputmode="decimal"') : '') +
+      (calcField('cash') ? row(/valor_gol/.test((calcField('cash') || {}).name || '') ? 'Valor cheio da GOL — tarifa (R$)' : 'Valor da passagem (R$)', 'cash', result.cash_price != null && result.miles == null ? brl(result.cash_price) : '', 'text', ' inputmode="decimal"') : '') +
       row('Tarifa', 'fare', result.fare_brand || '', 'text') +
       row('Classe', 'cabin', result.cabin || '', 'text') +
       '</div>' + (!calcField('miles') && result.miles != null ? '<p class="dbm-fi-note">Milhas lidas: ' + intBR(result.miles) + ' (este tipo de cálculo não tem campo de milhas).</p>' : '') +
-      (!calcField('cash') && result.cash_price != null && result.miles == null ? '<p class="dbm-fi-note">Valor lido: R$ ' + brl(result.cash_price) + ' — preencha no campo de valor do cálculo.</p>' : '') + '</fieldset>';
+      (!calcField('cash') && !calcField('full') && result.cash_price != null && result.miles == null ? '<p class="dbm-fi-note">Valor lido: R$ ' + brl(result.cash_price) + ' — preencha no campo de valor do cálculo.</p>' : '') + '</fieldset>';
     if (result.warnings && result.warnings.length) html += '<ul class="dbm-fi-warn">' + result.warnings.map(function (w) { return '<li>⚠️ ' + esc(w) + '</li>'; }).join('') + '</ul>';
     html += '<details class="dbm-fi-raw"><summary>Ver o texto que o sistema leu</summary><pre>' + esc(result.text) + '</pre></details>' +
       '<div class="dbm-fi-actions"><button type="button" class="primary-button" data-fi-apply>✅ Aplicar no formulário</button><button type="button" class="ghost-button" data-fi-cancel>Descartar</button></div>';
@@ -272,6 +278,8 @@
     var miles = picked('miles'); if (miles && setVal(calcField('miles'), miles)) filled++;
     var tax = picked('taxes'); if (tax && setVal(calcField('tax'), tax)) filled++;
     var cash = picked('cash'); if (cash && setVal(calcField('cash'), cash)) filled++;
+    var cashPlus = picked('cashPlus'); if (cashPlus && setVal(calcField('cashPlus'), cashPlus)) filled++;
+    var full = picked('full'); if (full && setVal(calcField('full'), full)) filled++;
     var fare = picked('fare'); if (fare && setVal(document.querySelector('select[name="fare_brand"]'), fare)) filled++;
     var cabin = picked('cabin'); if (cabin && setVal(document.querySelector('select[name="cabin_class"]'), cabin)) filled++;
     if (flights.length && !document.querySelector('#mainFlightRows [data-detail-field="flight_number"]')) {
