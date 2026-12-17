@@ -111,6 +111,8 @@
     return list.reduce((sum,side)=>{const n=Number(side.included_bags);return sum+(Number.isFinite(n)&&n>0?n*pax:0);},extra);
   }
   function artExtraForSide(side,index){
+    const segs=Array.isArray(data.extra_bags_segments)&&data.extra_bags_segments.length>1?data.extra_bags_segments:null;
+    if(segs)return Math.max(0,Number(segs[index])||0);
     const assigned=data.extra_bags_outbound!==null&&data.extra_bags_outbound!==undefined || data.extra_bags_return!==null&&data.extra_bags_return!==undefined;
     if(!assigned)return index===0?Math.max(0,Number(data.extra_bags_quantity||0)):0;
     return side.key==='return'?Math.max(0,Number(data.extra_bags_return||0)):

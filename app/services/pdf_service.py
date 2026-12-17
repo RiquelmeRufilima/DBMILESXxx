@@ -67,6 +67,56 @@ def _company_for_quote(quote: WebQuote):
     return getattr(user, "company", None) if user else None
 
 
+def _stop_label(code: str, index: int, detail: dict) -> str:
+    """"BSB, espera 1h20" — tempo parado em cada conexão, quando informado."""
+    value = None
+    for key in ("wait_minutes", "stop_waits"):
+        items = detail.get(key) if isinstance(detail.get(key), list) else []
+        if index < len(items) and items[index] not in (None, ""):
+            value = items[index]
+            break
+    try:
+        minutes = int(value or 0)
+    except (TypeError, ValueError):
+        minutes = 0
+    return f"{code}, espera {minutes // 60}h{minutes % 60:02d}" if minutes > 0 else code
+
+
+def _segments_with_schedule(segments: Any, inputs: dict) -> list:
+    """Horário principal de cada trecho (etapa 6 / leitor de print) para o PDF:
+    saída, chegada, paradas, duração e nº do voo."""
+    segs = [sg for sg in (segments if isinstance(segments, list) else []) if isinstance(sg, dict)]
+    details = [d for d in (inputs.get("_flight_details") or []) if isinstance(d, dict)]
+    out = []
+    for sg in segs:
+        mine = [d for d in details if d.get("segment_key") == sg.get("key")]
+        if not mine and len(segs) == 1:
+            mine = details
+        chosen = next((d for d in mine if d.get("preferred")), mine[0] if mine else None)
+        if not chosen:
+            out.append(sg)
+            continue
+        stops = [str(x) for x in (chosen.get("stops") or []) if x]
+        try:
+            minutes = int(chosen.get("duration_minutes") or chosen.get("duration_manual") or 0)
+        except (TypeError, ValueError):
+            minutes = 0
+        dep_date, arr_date = chosen.get("departure_date") or "", chosen.get("arrival_date") or ""
+        schedule = {
+            "departure_date": dep_date, "departure_time": chosen.get("departure_time") or "",
+            "arrival_date": arr_date, "arrival_time": chosen.get("arrival_time") or "",
+            "next_day": bool(dep_date and arr_date and arr_date > dep_date),
+            "stops": stops, "is_direct": not stops,
+            "stop_labels": [_stop_label(code, k, chosen) for k, code in enumerate(stops)],
+            "duration": f"{minutes // 60}h{minutes % 60:02d}" if minutes > 0 else "",
+            "flight_number": str(chosen.get("flight_number") or "").strip(),
+        }
+        if any([schedule["departure_time"], schedule["arrival_time"], schedule["flight_number"], schedule["duration"], stops]):
+            sg = {**sg, "schedule": schedule, "date": sg.get("date") or dep_date}
+        out.append(sg)
+    return out
+
+
 def quote_context(quote: WebQuote, overrides: dict[str, Any] | None = None) -> dict:
     overrides = overrides or {}
     inputs = _json(quote.input_json, {})
@@ -97,6 +147,7 @@ def quote_context(quote: WebQuote, overrides: dict[str, Any] | None = None) -> d
         profit = sale_value - quote.total
         margin = (profit / quote.total * 100) if quote.total else 0
 
+    segments = _segments_with_schedule(segments, inputs)
     company = _company_for_quote(quote)
     company_logo = file_to_data_uri(company.logo_path if company else None)
     shown = client_airline(quote)

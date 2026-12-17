@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -410,6 +411,12 @@ def _copy_quote_to_group(db: Session, user, quote: WebQuote) -> QuoteGroup:
                 notes=quote.trip.notes,
             )
         )
+    db.flush()
+    # Vínculo antigo de opção excluída (o SQLite reaproveita o número): descarta antes.
+    for obj in list(db.identity_map.values()):
+        if isinstance(obj, QuoteOptionIndex) and int(obj.quote_id or 0) == int(quote.id):
+            db.expunge(obj)
+    db.execute(sa_delete(QuoteOptionIndex).where(QuoteOptionIndex.quote_id == quote.id))
     db.add(QuoteOptionIndex(quote_id=quote.id, group_id=group.id, position=1))
     db.flush()
     return group

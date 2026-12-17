@@ -12,6 +12,13 @@ from starlette.middleware.sessions import SessionMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from mimetypes import guess_type
+import mimetypes as _mimetypes
+
+# No Windows o registro às vezes diz que .js é "text/plain"; o navegador então
+# recusa carregar módulos (ex.: leitor de PDF do "Preencher por print ou PDF").
+_mimetypes.add_type("text/javascript", ".js")
+_mimetypes.add_type("text/javascript", ".mjs")
+_mimetypes.add_type("application/wasm", ".wasm")
 
 from .config import (
     AIRLINE_IMAGE_DIR,
@@ -55,7 +62,9 @@ from .routers import (
     reservations,
     performance,
     checkin_cron,
+    team_sync,
 )
+from .services import team_mode
 from .services.legacy_migration import migrate_legacy_data
 from .services.quote_trip_backfill import backfill_quote_trip_details
 from .services.seed import seed_builtin_airlines
@@ -90,6 +99,9 @@ async def lifespan(app: FastAPI):
     # Execução local/servidor tradicional: mantém o comportamento anterior.
     Base.metadata.create_all(bind=engine)
     ensure_runtime_schema(engine)
+    # Bancos antigos (ex.: SQLite local de meses atrás): depois da migração
+    # tradicional (que já põe os valores padrão), cria o que ainda faltar.
+    sync_schema_safely(engine, Base.metadata)
 
     db = SessionLocal()
     try:
@@ -106,6 +118,8 @@ async def lifespan(app: FastAPI):
             trip_backfill = 0
             owners_fixed = 0
 
+        info = team_mode.describe()
+        logger.info("Modo equipe: %s | %s | %s", info.mode, info.title, info.detail)
         logger.info(
             "Inicialização concluída. Migração=%s | viagens=%s | proprietários=%s",
             migration,
@@ -182,6 +196,54 @@ async def security_and_cache_headers(request, call_next):
     return apply_phase2_headers(response)
 
 
+_TEAM_OFFLINE_HTML = """<!doctype html><html lang='pt-BR'><meta charset='utf-8'>
+<meta http-equiv='refresh' content='5'><title>DBMILESX - aguardando servidor da equipe</title>
+<body style='font-family:Arial;background:#071525;color:#eaf4ff;padding:40px;max-width:720px;margin:auto'>
+<h2>O servidor da equipe não respondeu</h2>
+<p>Este computador usa o banco da equipe em <b>{server}</b> para que todos vejam o mesmo histórico.</p>
+<ol><li>Confira se o computador servidor está ligado e com o DBMILESX aberto.</li>
+<li>Confira se este computador está na mesma rede (Wi-Fi/cabo) do escritório.</li>
+<li>Se o endereço mudou, rode <b>CONFIGURAR_EQUIPE.bat</b> neste computador.</li></ol>
+<p style='color:#9fb6cc'>Esta página tenta de novo sozinha a cada 5 segundos.</p></body></html>"""
+
+
+# CHAT_REMOVIDO_20261212
+# O chat interno foi desligado: ele consultava o servidor a cada 4-5 segundos em
+# todas as telas (muitas requisições no Vercel/Neon). As rotas antigas deixam de
+# responder; links salvos levam para a tela inicial.
+_CHAT_PREFIXES = ("/company/chat", "/company/messages", "/company/ws/", "/chat/")
+
+
+@app.middleware("http")
+async def chat_disabled(request: Request, call_next):
+    path = request.url.path
+    if path == "/chat" or path.startswith(_CHAT_PREFIXES):
+        if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+            return RedirectResponse("/dashboard", status_code=303)
+        return JSONResponse({"ok": False, "message": "O chat foi desativado."}, status_code=410, headers={"Cache-Control": "no-store"})
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def team_client_forward(request: Request, call_next):
+    """Modo cliente: 127.0.0.1 deste PC leva ao servidor da equipe (mesmo banco)."""
+    if team_mode.client_should_forward(request.url.path, request.headers.get("host", "")):
+        import asyncio
+        from html import escape as _escape
+
+        if not await asyncio.to_thread(team_mode.server_is_up):
+            return HTMLResponse(
+                _TEAM_OFFLINE_HTML.format(server=_escape(team_mode.SERVER_URL)),
+                status_code=503,
+                headers={"Cache-Control": "no-store"},
+            )
+        target = team_mode.SERVER_URL + request.url.path
+        if request.url.query:
+            target += "?" + request.url.query
+        return RedirectResponse(target, status_code=307, headers={"Cache-Control": "no-store"})
+    return await call_next(request)
+
+
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 @app.get("/uploads/{relative_path:path}", include_in_schema=False)
 def protected_upload(relative_path: str, request: Request, db: Session = Depends(get_db)):
@@ -234,6 +296,7 @@ app.include_router(pdf.router)
 app.include_router(persons.router)
 app.include_router(local_control.router)
 app.include_router(amadeus.router)
+app.include_router(team_sync.router)
 
 # Rotas de emergência ficam por último. Assim, nunca escondem as telas reais
 # quando uma rota oficial já existe, mas continuam disponíveis como fallback.

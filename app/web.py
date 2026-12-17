@@ -304,6 +304,11 @@ def company_member_names(user) -> list[str]:
 
 templates.env.globals["company_member_names"] = company_member_names
 
+# Modo equipe (servidor/cliente/online/isolado): usado para avisar quando este
+# computador está com um banco só dele e o histórico não é compartilhado.
+from .services import team_mode as _team_mode
+templates.env.globals["team_mode_info"] = _team_mode.describe()
+
 
 def flash(request: Request, message: str, kind: str = "info") -> None:
     # Reatribui a lista (em vez de .append) para a sessão perceber a mudança;

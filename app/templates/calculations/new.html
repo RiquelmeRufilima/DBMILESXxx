@@ -3,8 +3,13 @@
 {% block page_title %}{{ 'Calcular companhias da cotação' if group and not edit_base else 'Nova cotação principal' }}{% endblock %}
 {% block eyebrow %}MOTOR DE CÁLCULO{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="/static/css/dashboard-refresh-20261108.css?v=2">
-<script defer src="/static/js/baggage-leg-preview-20261108.js?v=2"></script>
+<link rel="stylesheet" href="/static/css/dashboard-refresh-20261108.css?v=4">
+<script defer src="/static/js/baggage-leg-preview-20261108.js?v=5"></script>
+<script defer src="/static/js/extra-fees-20261124.js?v=1"></script>
+<link rel="stylesheet" href="/static/css/flight-import-20261125.css?v=2">
+<script defer src="/static/js/ocr-prep-20261125.js?v=2"></script>
+<script defer src="/static/js/flight-import-parser-20261125.js?v=4"></script>
+<script defer src="/static/js/flight-import-20261125.js?v=10"></script>
 <link rel="stylesheet" href="/static/css/quote-new-ux.css?v=20261029">
 <link rel="stylesheet" href="/static/css/dbm-message-settings-20261103.css?v=20261103.7">
 <style>
@@ -590,6 +595,21 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
       <input type="hidden" name="variant_key" value="{{ selected_variant_key or 'primary' }}">
       <input type="hidden" name="scope_key" id="scopeKeyInput" value="{{ selected_scope_key or (route_scopes[0].key if route_scopes else '') }}">
 
+      <section class="form-section soft dbm-flight-import" id="dbmFlightImport" aria-label="Preencher por print ou PDF">
+        <div class="dbm-fi-head">
+          <div><h3>📸 Preencher por print ou PDF</h3><p>Cole o print do voo (<kbd>Ctrl</kbd>+<kbd>V</kbd>), arraste aqui ou escolha arquivos — pode ser <b>vários de uma vez</b> (ex.: print da ida, da volta e do preço). O sistema lê datas, horários, paradas, tempo de espera nas conexões, duração, nº do voo, milhas, taxas e tarifa, e troca a data da opção se a do print for diferente. Você confere antes de aplicar.</p></div>
+        </div>
+        <div class="dbm-fi-drop" data-fi-drop role="button" tabindex="0" aria-label="Escolher print ou PDF do voo">
+          <strong>Solte os prints ou PDFs aqui</strong><span>ou clique para escolher (um ou vários) • também funciona com <kbd>Ctrl</kbd>+<kbd>V</kbd> em qualquer lugar desta tela</span>
+        </div>
+        <input type="file" accept="image/*,application/pdf,.pdf" data-fi-file multiple hidden>
+        <div class="dbm-fi-files" data-fi-files hidden></div>
+        <div class="dbm-fi-bar" data-fi-bar hidden><span></span></div>
+        <p class="dbm-fi-status" data-fi-status role="status" aria-live="polite"></p>
+        <div class="dbm-fi-review" data-fi-review hidden></div>
+        <small class="dbm-fi-privacy">A leitura acontece neste computador: o arquivo não é enviado para nenhum site.</small>
+      </section>
+
       {% set partnership = partnership_meta or {} %}
       {% set saved_operation_scope = partnership.get('operation_scope') or operation_profile.fixed_market or 'national' %}
       <div class="form-section soft operation-profile-panel operation-profile-panel-visible" id="operationProfilePanel" data-partner-allowed="1">
@@ -714,8 +734,8 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
 
       <input type="hidden" name="itinerary_json" id="dbmItineraryJson" value="">
       <script type="application/json" id="dbmItineraryInitial">{{ (field_values.get('_itinerary_v1', {}) if field_values is defined else {})|tojson }}</script>
-      <link rel="stylesheet" href="/static/css/flight-itinerary-20261102.css?v=20261102.3">
-      <script defer src="/static/js/flight-itinerary-20261102.js?v=20261106.1"></script>
+      <link rel="stylesheet" href="/static/css/flight-itinerary-20261102.css?v=20261124.1">
+      <script defer src="/static/js/flight-itinerary-20261102.js?v=20261124.1"></script>
       <script type="application/json" id="partnerAirlineOptionsJson">{{ partner_airline_options|tojson }}</script>
 
       <div class="form-section soft segment-scope-panel">
@@ -797,6 +817,7 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
           <div class="notice-card warning span-2"><strong>Campos de cálculo não carregados.</strong><br>Abra Programas e confira se essa companhia tem pelo menos um tipo de cálculo com campos cadastrados.</div>
         {% endif %}
         {% for field in fields_to_render %}
+          {% if field.key == 'bagagem_unitaria' %}{# exibido no bloco 3 - Bagagens #}{% else %}
           {% set saved_value = (field_display_values or {}).get(field.key, field_values.get(field.key, field.default_value or '0')) %}
           <label>{{ field.label }}
             {% if field.field_type == 'select' %}
@@ -811,13 +832,35 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
             {% endif %}
             {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
           </label>
+          {% endif %}
         {% endfor %}
         </div>
       </div>
 
       <div class="form-section soft baggage-section" data-standard-calculation-section>
-        <div class="section-title"><span class="step-badge">3</span><div><h3>Bagagens desta opção</h3><p>Informe as bagagens adicionais separadamente para ida e volta. Cada unidade é contabilizada <strong>uma única vez</strong>, sem duplicação no percurso.</p></div></div>
-        <div class="dbm-leg-baggage-cards">
+        <div class="section-title"><span class="step-badge">3</span><div><h3>Bagagens desta opção</h3><p>Valor por unidade e quantidade de bagagens adicionais em cada trecho desta opção. Cada unidade é contabilizada <strong>uma única vez</strong>, sem duplicação.</p></div></div>
+        {% set bag_scope_saved = (option_meta or {}).get('bag_price_scope') or 'all' %}
+        <div class="dbm-bag-price-row">
+        <label class="dbm-bag-unit-price">
+          <span class="dbm-bag-unit-title">💰 Valor da bagagem adicional (por unidade)</span>
+          {% if bag_unit_field %}
+            {% set bag_saved = (field_display_values or {}).get('bagagem_unitaria', field_values.get('bagagem_unitaria', bag_unit_field.default_value or '0')) %}
+            <input type="text" inputmode="decimal" data-field-type="money" data-field-key="bagagem_unitaria" data-bag-unit-price name="field_bagagem_unitaria" value="{{ bag_saved if bag_saved else '' }}" placeholder="0,00" autocomplete="off">
+          {% else %}
+            {% set is_american = selected_type and selected_type.legacy_key == 'american_milhas' %}
+            <input type="text" inputmode="decimal" data-field-type="money" data-bag-unit-price name="bag_unit_price" value="{{ (option_meta or {}).get('bag_unit_price', '') }}" placeholder="{{ 'Automático pela rota (deixe vazio)' if is_american else '0,00' }}" autocomplete="off">
+          {% endif %}
+          <small>Vale para qualquer programa (milhas, consolidadora, operadora ou sistema). Use quando a bagagem for comprada depois, direto na companhia.</small>
+        </label>
+        <div class="dbm-bag-price-scope" role="radiogroup" aria-label="Onde este valor de bagagem se aplica">
+          <span class="dbm-bag-price-scope-title">Este valor vale para:</span>
+          <label><input type="radio" name="bag_price_scope" value="all" {% if bag_scope_saved not in ['outbound', 'return'] %}checked{% endif %}> <span>Todos os trechos</span></label>
+          <label data-bag-scope-option="outbound"><input type="radio" name="bag_price_scope" value="outbound" {% if bag_scope_saved == 'outbound' %}checked{% endif %}> <span>Só na ida</span></label>
+          <label data-bag-scope-option="return"><input type="radio" name="bag_price_scope" value="return" {% if bag_scope_saved == 'return' %}checked{% endif %}> <span>Só na volta</span></label>
+        </div>
+        </div>
+        <script type="application/json" id="dbmSavedBagSegments">{{ ((option_meta or {}).get('extra_bags_segments') or [])|tojson }}</script>
+        <div class="dbm-leg-baggage-cards" id="dbmLegBaggageCards">
           <label class="dbm-leg-bag-card">
             <span class="dbm-leg-bag-top"><span class="dbm-leg-bag-icon">🛫</span><span><strong>Bagagens na IDA</strong><small>Somente no percurso de ida</small></span></span>
             <input type="number" name="bags_outbound" aria-label="Quantidade de bagagens adicionais na ida" value="{{ option_meta.get('extra_bags_outbound', option_bags or 0) }}" min="0" max="100" step="1">
@@ -827,8 +870,8 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
             <input type="number" name="bags_return" aria-label="Quantidade de bagagens adicionais na volta" value="{{ option_meta.get('extra_bags_return', 0) }}" min="0" max="100" step="1">
           </label>
         </div>
-        <div class="dbm-bag-leg-summary" role="status" aria-live="polite">🧳 <strong id="dbmBagOutboundCount">0</strong> na ida <span>+</span> <strong id="dbmBagReturnCount">0</strong> na volta <span>=</span> <strong id="dbmBagTotalCount">0</strong> bagagens adicionais no total</div>
-        <div class="notice-card muted compact-note">Cada quantidade pertence apenas ao trecho escolhido. Conexões não multiplicam bagagens. Caso tenha apenas ida, informe zero na volta.</div>
+        <div class="dbm-bag-leg-summary" id="dbmBagLegSummary" role="status" aria-live="polite">🧳 <strong id="dbmBagOutboundCount">0</strong> na ida <span>+</span> <strong id="dbmBagReturnCount">0</strong> na volta <span>=</span> <strong id="dbmBagTotalCount">0</strong> bagagens adicionais no total</div>
+        <div class="notice-card muted compact-note" id="dbmBagLegNote">Cada quantidade pertence apenas ao trecho escolhido. Conexões não multiplicam bagagens.</div>
       </div>
 
       <div class="form-section soft skip-financial-panel" id="skipFinancialPanel" hidden>
@@ -851,8 +894,27 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
         {% set meta = option_meta or {} %}
         {% set airline_name_l = (selected_airline.name|lower) if selected_airline else '' %}
         <div class="form-grid cols-2">
-          <label class="metadata-cost-fields">Nome do custo<input name="extra_name" value="{{ meta.get('extra_name','') }}" placeholder="Taxa de serviço"></label>
-          <label class="metadata-cost-fields">Valor da taxa adicional<input type="number" name="extra_value" value="{{ meta.get('extra_value','0') or '0' }}" min="0" step="0.01"></label>
+          {% set saved_fees = saved_extra_fees or [] %}
+          <div class="span-2 dbm-extra-fees metadata-cost-fields" id="dbmExtraFees">
+            <div class="dbm-extra-fees-head"><strong>Taxas adicionais</strong><small>Ex.: taxa de serviço, emissão, marcação de assento. Somadas ao custo da opção e listadas, com o nome, no resumo interno e na mensagem do cliente.</small></div>
+            <div class="dbm-extra-fee-rows" id="dbmExtraFeeRows">
+              {% for fee in saved_fees %}
+              {% set fee_value = (fee.value if fee.value is not none else '')|string %}
+              <div class="dbm-extra-fee-row">
+                <label>Nome da taxa<input name="extra_fee_name_{{ loop.index }}" value="{{ fee.name or '' }}" placeholder="Taxa de serviço" maxlength="80" autocomplete="off"></label>
+                <label>Valor<input type="text" inputmode="decimal" name="extra_fee_value_{{ loop.index }}" value="{{ fee_value if fee_value != '0' and fee_value != '0.0' else '' }}" placeholder="0,00" autocomplete="off"></label>
+                <button type="button" class="dbm-extra-fee-remove" aria-label="Remover taxa" title="Remover taxa">×</button>
+              </div>
+              {% else %}
+              <div class="dbm-extra-fee-row">
+                <label>Nome da taxa<input name="extra_fee_name_1" value="" placeholder="Taxa de serviço" maxlength="80" autocomplete="off"></label>
+                <label>Valor<input type="text" inputmode="decimal" name="extra_fee_value_1" value="" placeholder="0,00" autocomplete="off"></label>
+                <button type="button" class="dbm-extra-fee-remove" aria-label="Remover taxa" title="Remover taxa">×</button>
+              </div>
+              {% endfor %}
+            </div>
+            <div class="dbm-extra-fee-foot"><button type="button" class="secondary-button small-button" id="dbmAddExtraFee">+ Adicionar taxa</button><span class="dbm-extra-fee-total" id="dbmExtraFeeTotal"></span></div>
+          </div>
           <label class="span-2">Observação / descrição<textarea name="option_description" rows="3" placeholder="Ex: melhor horário, conexão longa, conferir disponibilidade...">{{ meta.get('description','') }}</textarea></label>
           <label>Classe opcional
             <select name="cabin_class">
@@ -1323,6 +1385,7 @@ document.addEventListener('person-selected', function(event) {
         <label>Desembarque<span class="dbm-pair"><input type="date" data-detail-field="arrival_date" value="${esc(detail.arrival_date||'')}"><input type="time" data-detail-field="arrival_time" value="${esc(detail.arrival_time||'')}"></span></label>
         <label>Paradas${stopCountSelect(stops.length)}</label>
         <label>Duração total<input data-detail-field="duration_manual" value="${esc(minutesText(detail.duration_manual))}" placeholder="Ex.: 7h52"></label>
+        <label>Nº do voo<input data-detail-field="flight_number" value="${esc(detail.flight_number||'')}" placeholder="Ex.: LA3456" maxlength="40" autocomplete="off"></label>
       </div>
       ${stops.length?`<div class="dbm-main-stops">${stopFields(detail)}</div>`:''}
       <details class="dbm-main-airports" ${airportsOpen?'open':''}><summary>Aeroportos específicos desta opção <small>(ex.: SAO → GRU, VCP…)</small></summary><div class="dbm-main-airports-grid">${airportFields(detail, parts)}</div></details>
@@ -1402,6 +1465,7 @@ document.addEventListener('person-selected', function(event) {
         arrival_date:value('arrival_date'),arrival_time:value('arrival_time'),stops,stop_waits:stopWaits,
         origin_airport:value('origin_airport').trim().toUpperCase(),destination_airport:value('destination_airport').trim().toUpperCase(),
         duration_manual:value('duration_manual').trim(),
+        flight_number:value('flight_number').trim().toUpperCase(),
         stop_count:Number(value('stop_count'))||0,
         preferred:isMain ? !promoted.has(segmentKey) : row.dataset.promote==='1',
         legs};

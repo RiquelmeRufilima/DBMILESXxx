@@ -822,3 +822,27 @@ Index("ix_pv_recipient_sender_recent", PrivateChatMessage.recipient_id, PrivateC
 Index("ix_pv_unread_recipient", PrivateChatMessage.recipient_id, PrivateChatMessage.is_read)
 Index("ix_person_company_progress", Person.company_id, Person.is_complete, Person.created_at, Person.id)
 Index("ix_person_user_progress", Person.user_id, Person.is_complete, Person.created_at, Person.id)
+
+
+# LIMPEZA_VINCULOS_ANTIGOS_20261209
+# No SQLite local as exclusões não apagam em cascata os dados ligados à opção
+# (vínculo com a cotação, dados da viagem, comercial e PDF). Como o SQLite
+# reaproveita o número de uma opção excluída, a opção nova herdava esses restos
+# e o salvamento quebrava com "UNIQUE constraint failed ... quote_id".
+# Logo após gravar uma opção nova, os restos com o mesmo número são apagados.
+from sqlalchemy import event as _sa_event, text as _sa_text
+
+_STALE_QUOTE_TABLES = ("web_quote_option_index", "web_quote_trip_details", "web_quote_commercial", "web_quote_pdf_settings")
+
+
+@_sa_event.listens_for(WebQuote, "after_insert")
+def _purge_stale_rows_for_new_quote(_mapper, connection, target) -> None:
+    quote_id = getattr(target, "id", None)
+    if not quote_id:
+        return
+    for table in _STALE_QUOTE_TABLES:
+        try:
+            connection.execute(_sa_text(f"DELETE FROM {table} WHERE quote_id = :qid"), {"qid": int(quote_id)})
+        except Exception:
+            # Tabela ainda não criada (instalação antiga): nada a limpar.
+            pass

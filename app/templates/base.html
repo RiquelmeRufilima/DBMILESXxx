@@ -75,7 +75,7 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" href="/static/icons/favicon-64.png?v=20261109">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png?v=20261109">
-  <link rel="stylesheet" href="/static/css/app.css?v=5.29.1">
+  <link rel="stylesheet" href="/static/css/app.css?v=5.29.2">
   <link rel="stylesheet" href="/static/css/combined-logos-20261109.css?v=1">
   {% block head %}{% endblock %}
   <link rel="stylesheet" href="/static/css/dbm-light-and-compact-20261030.css?v=20261101.1">
@@ -172,7 +172,6 @@
       <a href="/dashboard" class="nav-link {% if request.url.path == '/dashboard' %}active{% endif %}"><svg class="ui-icon"><use href="#icon-home"></use></svg> Tela de início</a>
       <a href="/calculations/new?clean=1" class="nav-link {% if '/calculations/new' in request.url.path and not request.query_params.get('calc') %}active{% endif %}"><svg class="ui-icon"><use href="#icon-calculator"></use></svg> Nova cotação</a>
       <a href="/calculations/new?calc=1" class="nav-link nav-link-sub {% if '/calculations/new' in request.url.path and request.query_params.get('calc') %}active{% endif %}"><svg class="ui-icon"><use href="#icon-calculator"></use></svg> Aba calculadora</a>
-      <a href="/company/chat" class="nav-link {% if request.url.path == '/company/chat' %}active{% endif %}"><svg class="ui-icon"><use href="#icon-chat"></use></svg> Chat <b id="dbmChatUnreadBadge" hidden></b></a>
       <a href="/tutorial" class="nav-link {% if request.url.path.startswith('/tutorial') %}active{% endif %}"><svg class="ui-icon"><use href="#icon-book-open"></use></svg> Tutorial</a>
       <a href="/tasks" class="nav-link nav-link-badge {% if request.url.path.startswith('/tasks') %}active{% endif %}"><svg class="ui-icon"><use href="#icon-tasks"></use></svg> Tarefas {% if pending_task_count %}<b>{{ pending_task_count }}</b>{% endif %}</a>
       <a href="/calculations/history" class="nav-link {% if '/calculations/history' in request.url.path or '/calculations/result' in request.url.path or request.url.path.startswith('/calculations/group') %}active{% endif %}"><svg class="ui-icon"><use href="#icon-clock"></use></svg> Histórico</a>
@@ -255,6 +254,7 @@
   </script>
   {% endif %}
   <main class="{% if user %}main-content{% else %}auth-main{% endif %}">
+    {% if user and user.company_id and team_mode_info and not team_mode_info.shared %}<div class="dbm-team-isolated" role="note"><strong>⚠ Histórico não compartilhado:</strong> este computador está usando um banco só dele. As cotações feitas aqui não aparecem para a equipe. <a href="/equipe/status">Ver detalhes</a></div>{% endif %}
     {% if flashes %}<div class="flash-stack" aria-live="polite">{% for flash in flashes %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
@@ -321,8 +321,9 @@
   {# Pré-carrega telas de consulta ao passar o mouse/encostar no link (Chrome/Edge).
    Lista fechada: só páginas que apenas mostram dados, nunca as que alteram algo. #}
   {% if user %}<script type="speculationrules">{"prefetch": [{"where": {"or": [{"href_matches": "/dashboard"}, {"href_matches": "/calculations/history"}, {"href_matches": "/calculations/history?*"}, {"href_matches": "/cadastros/cotacoes"}, {"href_matches": "/cadastros/cotacoes?*"}, {"href_matches": "/cadastros/voos"}, {"href_matches": "/cadastros/voos?*"}, {"href_matches": "/acompanhamentos/*"}, {"href_matches": "/airlines"}, {"href_matches": "/persons"}, {"href_matches": "/persons?*"}, {"href_matches": "/tasks"}, {"href_matches": "/tutorial"}]}, "eagerness": "moderate"}]}</script>{% endif %}
-  {% if user %}<script src="/static/js/quote-target-20261109.js?v=2" defer></script><script src="/static/js/ajax-save-20261110.js?v=1" defer></script><script src="/static/js/person-search.js?v=5.10.41" defer></script><script src="/static/js/airport-search.js?v=5.10.42" defer></script>{% endif %}
-  {% if user and user.company_id %}<script src="/static/js/realtime.js?v=5.27.0" defer></script>{% endif %}
+  {% if user %}<script src="/static/js/quote-target-20261109.js?v=2" defer></script><script src="/static/js/ajax-save-20261110.js?v=1" defer></script><script src="/static/js/person-search.js?v=5.10.41" defer></script><script src="/static/js/airport-search.js?v=5.10.42" defer></script><script src="/static/js/route-swap-20261208.js?v=2" defer></script>{% endif %}
+  {# CHAT_REMOVIDO_20261212: realtime.js (chat a cada 4s + WebSocket) não é mais carregado #}
+  {% if user %}<link rel="stylesheet" href="/static/css/team-sync.css?v=1"><script src="/static/js/team-sync.js?v=2" defer></script>{% endif %}
   <script>
   (() => {
     const overlay = document.getElementById('dbmConfirmOverlay');
@@ -525,7 +526,7 @@
       img.replaceWith(node);
     }, true);
     </script>{% endif %}
-    {% if user %}<script src="/static/js/chat-notifications.js?v=20261101a" defer></script><script src="/static/js/dbm-fast-navigation-20261101.js?v=1" defer></script>{% endif %}
+    {% if user %}<script src="/static/js/dbm-fast-navigation-20261101.js?v=1" defer></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

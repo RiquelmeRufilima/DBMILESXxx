@@ -57,17 +57,17 @@
     datesCard.insertAdjacentElement('afterend', observations);
   }
 
-  // Custos/taxas adicionais que já existem permanecem, mas recolhidos para
-  // não competir com os blocos simples de ida/volta.
+  // Custos/taxas adicionais ficam num bloco próprio, sempre aberto.
   const feeCard = document.createElement('details');
   feeCard.className = 'dbm-itinerary-fees';
   feeCard.innerHTML = '<summary>Taxas e identificação adicionais (opcionais)</summary>';
   feeCard.append(metadataFields);
   metadataSection.append(feeCard);
-  const feeHasContent = [...metadataFields.querySelectorAll('input')]
-    .some(input => input.name === 'extra_name' ? !!input.value.trim() :
-      input.name === 'extra_value' && Number(input.value) > 0);
-  feeCard.open = feeHasContent;
+  // Sempre aberto em todas as opções, para ficar visível (não recolhe).
+  feeCard.open = true;
+  feeCard.classList.add('is-always-open');
+  feeCard.querySelector('summary')?.addEventListener('click', event => event.preventDefault());
+  feeCard.addEventListener('toggle', () => { if (!feeCard.open) feeCard.open = true; });
 
   const panel = document.createElement('div');
   panel.className = 'dbm-itinerary-panel dbm-layout-reference';

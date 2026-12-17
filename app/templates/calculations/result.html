@@ -122,10 +122,15 @@
       {% if fare_bags_known %}{{ extra_bags_total }} bagagem(ns) adicional(is) + {{ fare_bags_total }} bagagem(ns) da tarifa = <strong>{{ extra_bags_total + fare_bags_total }} bagagem(ns) no total</strong>{% else %}{{ extra_bags_total }} bagagem(ns) adicional(is) • franquia da tarifa ainda não informada{% endif %}
       <div class="dbm-bag-cost">
         {% if extra_bags_meta.get('extra_bags_outbound') is not none or extra_bags_meta.get('extra_bags_return') is not none %}
+          {% set seg_bags = extra_bags_meta.get('extra_bags_segments') or [] %}
+          {% if seg_bags|length > 1 %}
+          <span>{% for n in seg_bags %}Trecho {{ loop.index }}: <b>{{ n|int }}</b>{% if not loop.last %} • {% endif %}{% endfor %} ({{ extra_bags_total }} no percurso inteiro).</span>
+          {% else %}
           <span>Adicionais na ida: <b>{{ extra_bags_meta.get('extra_bags_outbound', 0)|int }}</b> • adicionais na volta: <b>{{ extra_bags_meta.get('extra_bags_return', 0)|int }}</b> ({{ extra_bags_total }} no percurso inteiro).</span>
+          {% endif %}
         {% endif %}
         {% if extra_bags_total > 0 %}
-          {% set extra_unit_cost = inputs.get('bagagem_unitaria', none) %}
+          {% set extra_unit_cost = inputs.get('bagagem_unitaria', none) or extra_bags_meta.get('bag_unit_price') %}
           {% if extra_unit_cost is not none and extra_unit_cost|string|trim not in ('', '0', '0.0', '0.00') %}
             <span>Valor unitário registrado da bagagem adicional: <b>R$ {{ extra_unit_cost }}</b>.</span>
           {% else %}
@@ -231,6 +236,13 @@
       <div><small>Trecho utilizado</small><strong>Trecho {{ quote.flown_segment }}</strong></div>
     {% else %}
       {% for key, value in inputs.items() %}{% if not key.startswith('_') %}<div><small>{{ key }}</small><strong class="editable-preview-field" data-field-key="{{ key }}">{{ value }}</strong></div>{% endif %}{% endfor %}
+      {% set fee_meta = inputs.get('_meta', {}) if inputs.get('_meta') is mapping else {} %}
+      {% set fee_list = fee_meta.get('extra_fees') or [] %}
+      {% if fee_list|length %}
+        {% for fee in fee_list %}<div class="dbm-extra-fee-card"><small>Taxa adicional</small><strong>{{ fee.name }}: {{ fee.value|money('BRL') }}</strong></div>{% endfor %}
+      {% elif fee_meta.get('extra_value') and (fee_meta.get('extra_value')|string|replace(',', '.')|float) > 0 %}
+        <div class="dbm-extra-fee-card"><small>Taxa adicional</small><strong>{{ fee_meta.get('extra_name') or 'Taxa adicional' }}: {{ (fee_meta.get('extra_value')|string|replace(',', '.')|float)|money('BRL') }}</strong></div>
+      {% endif %}
     {% endif %}
   </div>
 </section>
@@ -290,15 +302,13 @@
   <small class="dbm-anchor-hint" id="dbmAnchorHint" hidden></small>
   <textarea id="quoteClientMessage" rows="16" spellcheck="true"></textarea>
   <label for="quoteInternalMessage"><strong>Resumo interno — custo, lucro e origem da cotação</strong></label>
-  <p class="quote-share-muted">Somente para uso interno: revise os dados antes de encaminhar. O texto do cliente acima não inclui valores de custo.</p>
+  <p class="quote-share-muted">Somente para uso interno: revise os dados antes de enviar. O texto do cliente acima não inclui valores de custo.</p>
   <textarea id="quoteInternalMessage" rows="13" spellcheck="true"></textarea>
   <div class="quote-share-actions">
     <button class="secondary-button" type="button" id="copyQuoteInternal">Copiar resumo interno</button>
-    <button class="secondary-button" type="button" id="forwardQuoteInternal">Encaminhar resumo interno ao chat</button>
   </div>
   <div class="quote-share-actions">
     <button class="primary-button" type="button" id="copyQuoteMessage">Copiar mensagem</button>
-    <button class="secondary-button" type="button" id="forwardQuoteMessage">Encaminhar para o chat</button>
   </div>
   <section class="dbm-art-section" id="dbmFlightArtArea" aria-label="Arte da cotação">
     <div class="dbm-art-head"><h3>✈️ Arte da Cotação</h3><span>Imagem PNG • opcional</span></div>
@@ -335,13 +345,14 @@
        'itinerary':inputs.get('_itinerary_v1', {}), 'flight_options':quote.flight_details, 'extra_bags_quantity':quote.bags,
        'extra_bags_outbound':inputs.get('_meta', {}).get('extra_bags_outbound'),
        'extra_bags_return':inputs.get('_meta', {}).get('extra_bags_return'),
+       'extra_bags_segments':inputs.get('_meta', {}).get('extra_bags_segments'),
        'sale':quote.commercial.sale_value if quote.commercial and quote.commercial.profit_value is not none else none,
        'cost':quote.total,
        'installments':quote.commercial.card_installments if quote.commercial else 1,
        'installment_value':quote.commercial.card_installment_value if quote.commercial else 0}|tojson }}</script>
   <link rel="stylesheet" href="/static/css/flight-itinerary-20261102.css?v=20261102.3">
   <link rel="stylesheet" href="/static/css/dbm-message-settings-20261103.css?v=20261103.7">
-  <script defer src="/static/js/flight-quote-art-20261102.js?v=20261110.1"></script>
+  <script defer src="/static/js/flight-quote-art-20261102.js?v=20261124.1"></script>
 </section>
 <style>
 .dbm-message-new-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;padding:12px;border:1px solid #365e7d;border-radius:11px;background:rgba(21,67,101,.2)}
@@ -405,7 +416,14 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
  try {fareIncluded = JSON.parse(includedBags)._meta?.included_bags_per_passenger ?? ''}catch(_){}
  const baggage = {{ quote.bags|tojson }};
  // Valor das bagagens adicionais calculado no servidor (unitário e total).
+ // Taxas adicionais da opção (nome + valor). Cotações antigas: uma taxa só.
+ const extraFees=(()=>{try{const m=JSON.parse(includedBags||'{}')._meta||{};
+   if(Array.isArray(m.extra_fees)&&m.extra_fees.length)return m.extra_fees.filter(f=>Number(f.value)>0).map(f=>({name:String(f.name||'Taxa adicional'),value:Number(f.value)}));
+   const v=Number(String(m.extra_value||'0').replace(',','.'));return v>0?[{name:String(m.extra_name||'Taxa adicional'),value:v}]:[];
+ }catch(_){return []}})();
  const bagCost = {{ {'unit': (quote.breakdown_json|commercial_meta).get('bagagem_unitaria'), 'total': (quote.breakdown_json|commercial_meta).get('valor_bagagens')}|tojson }};
+ // Modo do cálculo (LATAM: milhas e taxa por passageiro) para o resumo interno mostrar os totais.
+ const calcMode = {{ ((quote.breakdown_json|commercial_meta).get('modo') or '')|tojson }};
  const passengers = {{ quote.passengers|tojson }};
  const babies = {{ quote.babies|tojson }};
  const children = {{ (group_children|default(0))|tojson }};
@@ -414,6 +432,7 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
  const scope = {{ (quote.scope_label or '')|tojson }};
  const tripType = {{ (quote.trip.travel_type if quote.trip else 'one_way')|tojson }};
  const combinedRecord = {{ (quote.is_combined or false)|tojson }};
+ const combinedParts = {{ (combined_parts or [])|tojson }};
  const hasSkipComponents = {{ (quote.has_skip_components or false)|tojson }};
  const clientTravelType = {{ ((quote.scope_data.get('client_travel_type') if quote.scope_data else none) or ('one_way' if quote.skip_mode else (quote.trip.travel_type if quote.trip else 'one_way')))|tojson }};
  const segments = {{ (quote.segment_rows or [])|tojson }};
@@ -548,6 +567,7 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    const assigned=meta.extra_bags_outbound!==undefined||meta.extra_bags_return!==undefined;
    const outbound=assigned?Math.max(0,Number(meta.extra_bags_outbound)||0):0;
    const returning=assigned?Math.max(0,Number(meta.extra_bags_return)||0):0;
+   const segBags=Array.isArray(meta.extra_bags_segments)&&meta.extra_bags_segments.length>1?meta.extra_bags_segments.map(n=>Math.max(0,Number(n)||0)):null;
    const original=Number(fareIncluded);
    const fallback=Number.isFinite(original)&&original>0?original:0;
    const mode=selectedPriceMode();
@@ -574,7 +594,7 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    const lines=[];
    sides.forEach((side,i)=>{
      const included=franchise[i];
-     const extras=assigned?(side.key==='return'?returning:
+     const extras=segBags?(segBags[i]||0):assigned?(side.key==='return'?returning:
        (side.key==='outbound'||side.key==='one_way'||i===0?outbound:(i===sides.length-1?returning:0))):0;
      if(!included&&!extras)return;
      if(mode==='per_person_leg'){
@@ -759,7 +779,8 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    const optionalDetails=itineraryExtraDetails();
    const obs=note.value.trim();
    const title = clientTravelType==='round_trip'?'IDA E VOLTA':(clientTravelType==='multi_city'?'MULTITRECHO':'SÓ IDA');
-   const benefits=`✅ Todas as taxas inclusas\n✅ Suporte durante toda a viagem\n✅ Suporte jurídico\n${bagText}${optionalDetails}${obs?`✅ ${obs}\n`:''}`;
+   const feeText=extraFees.map(f=>`✅ ${f.name} (já está no valor total)\n`).join('');
+   const benefits=`✅ Todas as taxas inclusas\n${feeText}✅ Suporte durante toda a viagem\n✅ Suporte jurídico\n${bagText}${optionalDetails}${obs?`✅ ${obs}\n`:''}`;
    let payText='';
    if(saleKnown()){
      const summary=paymentLines(false,paid,displaySale);
@@ -782,7 +803,138 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    }
    return `✈️ COTAÇÃO - *${name}*\n\n${header}\n${benefits}\n${price}\n${warning}`;
  }
+ // Linhas do cartão (com/sem juros) do resumo interno — usadas também na opção combinada.
+ function cardInfoBlocks(){
+   const out=[];
+   // Cartão: informações somente quando a condição de venda foi definida.
+   if(profitDefined && payState.interest){
+     const n=Math.max(2,Number(payIntN.value)||2), rate=machineRate(n);
+     const cardTotal=interestTotal();
+     const fee=cardTotal*rate/100;
+     const realProfit=profit-(fee-(cardTotal-(sale-entryAmount())));
+     const pct=rate.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+     out.push(`💳 Com juros ${n}x: taxa ${pct}% = ${formatMoney(fee)} (cliente paga) • lucro real ${formatMoney(realProfit)}`);
+   }
+   // Sem juros: a agência paga a taxa da máquina sobre o valor no cartão, e o lucro cai.
+   if(profitDefined && payState.free){
+     const n=Math.min(15,Math.max(2,Number(payFreeN.value)||2)), rate=machineRate(n);
+     const onCard=Math.max(0,sale-entryAmount());
+     const fee=onCard*rate/100;
+     const realProfit=Number(profit||0)-fee;
+     const pct=rate.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+     const realMargin=Number(cost)>0?realProfit/Number(cost)*100:0;
+     out.push(`💳 Sem juros ${n}x: taxa da máquina ${pct}% = ${formatMoney(fee)} (agência paga)`);
+     out.push(`📉 Lucro real: ${formatMoney(realProfit)} • margem real ${realMargin.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}%`);
+   }
+   return out;
+ }
+ // RESUMO_INTERNO_COMBINADO_20261208
+ // Opção combinada (2 ou mais opções juntadas): o resumo mostra cada opção em
+ // um bloco próprio (companhia, tipo, milhas, milheiro, taxas, bagagens, custo,
+ // venda e lucro) e, no fim, o total consolidado da combinação.
+ function combinedInternalTemplate(){
+   const brl=formatMoney;
+   const pct=n=>Number(n||0).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2});
+   const num=(dict,key)=>{
+     const raw=dict?.[key];if(raw===null||raw===undefined||raw==='')return null;
+     if(typeof raw==='number')return Number.isFinite(raw)?raw:null;
+     let text=String(raw).replace(/[R$\s%]/g,'');
+     if(text.includes(','))text=text.replace(/\./g,'').replace(',','.');
+     const n=Number(text);return Number.isFinite(n)?n:null;
+   };
+   const milesText=n=>(n*1000).toLocaleString('pt-BR',{maximumFractionDigits:0});
+   const badge=n=>(['1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟'][n-1])||`${n})`;
+   const parts=combinedParts;
+   const names=parts.map(p=>`${p.label} (${p.airline})`);
+   const blocks=[`📊 RESUMO INTERNO DA COTAÇÃO — OPÇÃO COMBINADA\n🔗 ${parts.length} opções juntadas: ${names.join(' + ')}`];
+   let costSum=0, saleSum=0, bagSum=0;
+   parts.forEach(p=>{
+     const v=p.values||{}, lines=[];
+     lines.push(`${badge(p.index)} *${p.label}* — 📊 RESUMO INTERNO DA COTAÇÃO`);
+     // Trechos da emissão: voado com data; no SKIP o não voado aparece marcado.
+     const segLines=[];
+     (p.segments||[]).forEach((sg,i)=>{
+       const tag=sg.status==='not_flown'?' (não voado)':(p.skip_mode&&sg.status==='flown'?' (voado)':'');
+       const date=sg.date?` • ${dateBR(sg.date)}`:'';
+       segLines.push(`${sg.status==='not_flown'?'⛔':'🛫'} ${sg.origin||'?'} → ${sg.destination||'?'}${date}${tag}`);
+     });
+     if(segLines.length)lines.push(segLines.join('\n'));
+     const isSkipRecord=p.skip_value!==undefined&&p.skip_value!==null;
+     if(p.skip_mode)lines.push(`⚡ SKIP ${/inver|reverse/i.test(p.skip_mode)?'inverso':'normal'}${isSkipRecord?` • ${p.airline}`:''}`);
+     if(isSkipRecord){
+       // SKIP é registro simplificado: só valor informado (e comissão opcional), sem milhas.
+       const sv=Number(p.skip_value)||0, sc=Number(p.skip_commission)||0;
+       lines.push(sc>0?`🧾 Valor do SKIP: ${brl(sv)} − comissão ${brl(sc)} = ${brl(sv-sc)}`:`🧾 Valor do SKIP informado: ${brl(sv)}`);
+     }
+     if(!isSkipRecord){
+       lines.push(`🧮 Tipo de cálculo: ${p.method||'Não informado'}\n${['systems','consolidators'].includes(p.category)?'🏢 Fornecedor':'✈️ Programa'}: ${p.airline}`);
+     }
+     // Custo e valor cobrado desta opção (mesma ordem do resumo normal).
+     const pc=Number(p.cost)||0, ps=Number(p.sale)||pc, pp=Math.max(0,ps-pc);
+     costSum+=pc;saleSum+=ps;
+     lines.push(`💰 Custo total: ${brl(pc)}`);
+     lines.push(profitDefined?`💵 Valor cobrado: ${brl(ps)}\n📈 Lucro: ${brl(pp)}`:'💵 Valor cobrado: não definido');
+     // Deságio / valor cheio
+     const full=num(v,'valor_gol'), desc=num(v,'desagio');
+     if(full!==null&&desc!==null){const off=Math.round(full*desc)/100;lines.push(`🏷️ Valor cheio ${brl(full)} − deságio ${pct(desc)}% = ${brl(full-off)}`);}
+     const site=num(v,'valor_site'), siteOff=num(v,'desconto_site');
+     if(site!==null&&full===null){const off=siteOff?Math.round(site*siteOff)/100:0;lines.push(`🌐 Valor do site ${brl(site)}${siteOff?` − ${pct(siteOff)}% = ${brl(site-off)}`:''}`);}
+     // Milhas
+     const miles=num(v,'milhas'), milheiro=num(v,'milheiro');
+     const pax=Math.max(1,Number(p.passengers)||1), perPax=p.calc_mode==='por_passageiro';
+     if(miles!==null)lines.push(perPax?`✈️ Milhas: ${milesText(miles)} por passageiro • ${milesText(miles*pax)} no total`:`✈️ Milhas: ${milesText(miles)}`);
+     if(milheiro!==null)lines.push(`💠 Milheiro: ${brl(milheiro)}`);
+     const cash=num(v,'valor_dinheiro'), fixedFee=num(v,'taxa_resgate_por_pax_trecho');
+     if(cash!==null||fixedFee!==null){
+       const d=num(v,'desconto_taxa')??10, legs=Math.max(1,Math.round(num(v,'numero_trechos')??1));
+       const total=Math.round(((cash||0)*(1-d/100)+(fixedFee??60)*pax*legs+(num(v,'taxas_impostos')||0))*100)/100;
+       lines.push(`🧾 Taxas: ${brl(total)}`);
+     }else{
+       const fees=[];
+       for(const key of ['taxa','taxas_impostos','taxa_embarque','taxa_resgate','taxa_adicional']){
+         const val=num(v,key);if(val===null||val===0)continue;
+         const feeName={taxa:'Taxa',taxas_impostos:'Taxas e impostos',taxa_embarque:'Taxa de embarque',taxa_resgate:'Taxa de resgate',taxa_adicional:'Taxa adicional'}[key]||key;
+         fees.push(perPax&&key==='taxa'?`Taxa ${brl(val)} por passageiro (total ${brl(Math.round(val*pax*100)/100)})`:`${feeName}: ${brl(val)}`);
+       }
+       if(fees.length)fees.forEach(f=>lines.push(`🧾 ${f}`));
+     }
+     // Taxas adicionais com nome
+     const xf=Array.isArray(v._meta_extra_fees)?v._meta_extra_fees.filter(f=>Number(f?.value)>0):[];
+     if(xf.length)lines.push(`➕ ${xf.map(f=>`${f.name||'Taxa adicional'} ${brl(Number(f.value))}`).join(' • ')}`);
+     // Bagagens adicionais desta opção
+     const bags=Math.max(0,Number(p.bags)||0);bagSum+=bags;
+     if(bags>0){
+       const unit=Number(p.bag_unit)>0?Number(p.bag_unit):num(v,'bagagem_unitaria');
+       const tot=Number(p.bag_total)>0?Number(p.bag_total):(unit?Math.round(unit*bags*100)/100:null);
+       let bl=`🧳 Bagagens: ${bags}${unit?` × ${brl(unit)}`:''}${tot?` = ${brl(tot)}`:''}`;
+       if(v._meta_bag_price_scope==='outbound')bl+=' (só na ida)';
+       else if(v._meta_bag_price_scope==='return')bl+=' (só na volta)';
+       lines.push(bl);
+     }
+     if(p.available&&p.current_cost!==null&&Math.abs(Number(p.current_cost)-pc)>=0.01)
+       lines.push(`⚠️ A opção original foi alterada depois de juntar (custo atual ${brl(p.current_cost)}). Junte novamente para atualizar.`);
+     if(!p.available)lines.push('⚠️ Opção original não encontrada (excluída); valores do momento em que foi juntada.');
+     blocks.push('━━━━━━━━━━━━━━\n'+lines.join('\n\n'));
+   });
+   const tot=['━━━━━━━━━━━━━━\n🧾 *TOTAL DA COMBINAÇÃO*'];
+   const costParts=parts.map(p=>brl(Number(p.cost)||0)).join(' + ');
+   tot.push(`💰 Custo total: ${brl(cost)}${parts.length>1?` (${costParts})`:''}`);
+   if(Math.abs(costSum-Number(cost))>=0.01)tot.push(`⚠️ Soma das opções (${brl(costSum)}) difere do custo salvo (${brl(cost)}).`);
+   if(profitDefined){
+     tot.push(`💵 Valor cobrado: ${brl(sale)}`);
+     tot.push(`📈 Lucro: ${brl(profit)}`);
+     const marginNow=Number(cost)>0?Number(profit||0)/Number(cost)*100:Number(margin||0);
+     tot.push(`📊 Margem: ${marginNow.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}%`);
+     if(Math.abs(saleSum-Number(sale))>=0.01)tot.push(`ℹ️ Venda das opções somadas: ${brl(saleSum)} (o valor cobrado foi ajustado na combinação).`);
+   }else tot.push('💵 Valor cobrado: não definido');
+   if(bagSum>0)tot.push(`🧳 Bagagens adicionais no total: ${bagSum}`);
+   blocks.push(tot.join('\n\n'));
+   blocks.push(...cardInfoBlocks());
+   const obs=note.value.trim();if(obs)blocks.push(`📝 ${obs}`);
+   return blocks.join('\n\n');
+ }
  function internalTemplate(){
+   if(combinedRecord && combinedParts.length)return combinedInternalTemplate();
    // O custo é sempre o total calculado e já inclui custos adicionais.
    // Cada informação fica separada por uma linha em branco (blocos).
    // RESUMO_INTERNO_V2_20261104 (deságio, Skip normal/invertido com os dois trechos)
@@ -828,31 +980,17 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    }else{
      blocks.push('💵 Valor cobrado: não definido');
    }
-   // Cartão: informações somente quando a condição de venda foi definida.
-   if(profitDefined && payState.interest){
-     const n=Math.max(2,Number(payIntN.value)||2), rate=machineRate(n);
-     const cardTotal=interestTotal();
-     const fee=cardTotal*rate/100;
-     const realProfit=profit-(fee-(cardTotal-(sale-entryAmount())));
-     const pct=rate.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-     blocks.push(`💳 Com juros ${n}x: taxa ${pct}% = ${formatMoney(fee)} (cliente paga) • lucro real ${formatMoney(realProfit)}`);
-   }
-   // Sem juros: a agência paga a taxa da máquina sobre o valor no cartão, e o lucro cai.
-   if(profitDefined && payState.free){
-     const n=Math.min(15,Math.max(2,Number(payFreeN.value)||2)), rate=machineRate(n);
-     const onCard=Math.max(0,sale-entryAmount());
-     const fee=onCard*rate/100;
-     const realProfit=Number(profit||0)-fee;
-     const pct=rate.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-     const realMargin=Number(cost)>0?realProfit/Number(cost)*100:0;
-     blocks.push(`💳 Sem juros ${n}x: taxa da máquina ${pct}% = ${formatMoney(fee)} (agência paga)`);
-     blocks.push(`📉 Lucro real: ${formatMoney(realProfit)} • margem real ${realMargin.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}%`);
-   }
+   blocks.push(...cardInfoBlocks());
    const isMiles=/milhas|smiles|pass|pontos|aadvantage|avios/i.test(method+' '+airline) ||
        (numberOf('milhas')!==null && numberOf('milheiro')!==null);
    if(isMiles){
      const miles=numberOf('milhas'),milheiro=numberOf('milheiro');
-     if(miles!==null)blocks.push(`✈️ Milhas: ${(miles*1000).toLocaleString('pt-BR',{maximumFractionDigits:0})}`);
+     const milesText=n=>(n*1000).toLocaleString('pt-BR',{maximumFractionDigits:0});
+     const perPax=calcMode==='por_passageiro', paxCount=Math.max(1,Number(passengers)||1), paxWord=paxCount===1?'passageiro':'passageiros';
+     // LATAM_MILHAS_TOTAIS_20261118: milhas digitadas por passageiro -> mostra também o total.
+     if(miles!==null)blocks.push(perPax
+       ?`✈️ Milhas por passageiro: ${milesText(miles)}\n✈️ Milhas totais (${paxCount} ${paxWord}): ${milesText(miles*paxCount)}`
+       :`✈️ Milhas: ${milesText(miles)}`);
      if(milheiro!==null)blocks.push(`💠 Milheiro: ${formatMoney(milheiro)}`);
      const cash=numberOf('valor_dinheiro'),fixedFee=numberOf('taxa_resgate_por_pax_trecho');
      if(cash!==null||fixedFee!==null){
@@ -873,7 +1011,9 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
      }else{
        for(const key of ['taxa','taxas_impostos','taxa_embarque','taxa_resgate','taxa_adicional']){
          const value=numberOf(key);
-         if(value!==null)blocks.push(`🧾 ${key.replaceAll('_',' ')}: ${formatMoney(value)}`);
+         if(value===null)continue;
+         if(perPax && key==='taxa')blocks.push(`🧾 Taxa por passageiro: ${formatMoney(value)} • total (${paxCount} ${paxWord}): ${formatMoney(Math.round(value*paxCount*100)/100)}`);
+         else blocks.push(`🧾 ${key.replaceAll('_',' ')}: ${formatMoney(value)}`);
        }
      }
    }
@@ -885,14 +1025,22 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
      const bagsTotal=Number(bagCost.total)>0?Number(bagCost.total):(unit?Math.round(unit*amount*100)/100:null);
      let bagLine=`🧳 Bagagens adicionais: ${amount} ${amount===1?'unidade':'unidades'} no percurso inteiro`;
      let bagMeta={};try{bagMeta=JSON.parse(includedBags||'{}')._meta||{}}catch(_){}
-     if(bagMeta.extra_bags_outbound!==undefined||bagMeta.extra_bags_return!==undefined)
+     if(Array.isArray(bagMeta.extra_bags_segments)&&bagMeta.extra_bags_segments.length>1)
+       bagLine+=` (${bagMeta.extra_bags_segments.map((n,i)=>`trecho ${i+1}: ${Number(n)||0}`).join(' + ')})`;
+     else if(bagMeta.extra_bags_outbound!==undefined||bagMeta.extra_bags_return!==undefined)
        bagLine+=` (ida ${Number(bagMeta.extra_bags_outbound)||0} + volta ${Number(bagMeta.extra_bags_return)||0})`;
      if(unit&&bagsTotal)bagLine=`🧳 Bagagens adicionais: ${amount} × ${formatMoney(unit)} = ${formatMoney(bagsTotal)}`;
      else if(bagsTotal)bagLine+=` • total ${formatMoney(bagsTotal)}`;
+     if(bagMeta.bag_price_scope==='outbound')bagLine+=' (valor só na ida)';
+     else if(bagMeta.bag_price_scope==='return')bagLine+=' (valor só na volta)';
      // Só mostra valor máximo se esse dado for realmente informado no cálculo.
      const maxBag=numberOf('bagagem_valor_maximo')??numberOf('bagagem_maxima');
      if(maxBag!==null)bagLine+=` • valor máximo: ${formatMoney(maxBag)}`;
      blocks.push(bagLine);
+   }
+   if(extraFees.length){
+     const feeSum=Math.round(extraFees.reduce((a,f)=>a+f.value,0)*100)/100;
+     blocks.push(['🧾 Taxas adicionais (já no custo):',...extraFees.map(f=>`• ${f.name}: ${formatMoney(f.value)}`),...(extraFees.length>1?[`• Total das taxas: ${formatMoney(feeSum)}`]:[])].join('\n'));
    }
    if(combinedRecord){
      blocks.push(`🔗 Opção combinada: ${visibleSegments.length} trecho(s) voado(s), custo consolidado ${formatMoney(cost)}`);
@@ -1060,11 +1208,11 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
   try {await navigator.clipboard.writeText(internalEditor.value);status.textContent='Resumo interno copiado'}
   catch(_){internalEditor.focus();internalEditor.select();status.textContent='Selecione e copie o texto'}
  });
- document.getElementById('forwardQuoteInternal').addEventListener('click',()=>{
+ document.getElementById('forwardQuoteInternal')?.addEventListener('click',()=>{
   if(!confirm('Este resumo inclui custo e lucro. Enviar para o chat interno?')) return;
   window.dbmOpenQuoteForward?.('internal');
  });
- document.getElementById('forwardQuoteMessage').addEventListener('click',()=>{
+ document.getElementById('forwardQuoteMessage')?.addEventListener('click',()=>{
   window.dbmOpenQuoteForward?.('client');
  });
 })();

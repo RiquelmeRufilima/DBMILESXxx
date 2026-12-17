@@ -143,19 +143,23 @@
     input.value = value;
   }
 
-  function configFor(form) {
-    const action = (form.getAttribute('action') || '').split('?')[0];
-    if (form.dataset.quoteTarget) {
+  function configFor(form, trigger) {
+    const action = ((trigger && trigger.getAttribute('formaction')) || form.getAttribute('action') || '').split('?')[0];
+    // Configuração no próprio botão (ex.: envio em massa) ou no formulário.
+    const source = trigger && trigger.dataset.quoteTarget ? trigger : (form.dataset.quoteTarget ? form : null);
+    if (trigger && trigger.getAttribute('formaction') && !trigger.dataset.quoteTarget && !ACCEPT_ACTION.test(action)) return null;
+    if (source) {
+      const d = source.dataset;
       return {
-        title: form.dataset.targetTitle || 'Escolha a cotação',
-        description: form.dataset.targetDescription || '',
-        newLabel: form.dataset.targetNewLabel,
-        newHint: form.dataset.targetNewHint,
-        existingLabel: form.dataset.targetExistingLabel,
-        existingHint: form.dataset.targetExistingHint,
-        okLabel: form.dataset.targetOk,
-        askClient: form.dataset.targetAskClient === '1',
-        exclude: form.dataset.targetExclude || '',
+        title: d.targetTitle || 'Escolha a cotação',
+        description: d.targetDescription || '',
+        newLabel: d.targetNewLabel,
+        newHint: d.targetNewHint,
+        existingLabel: d.targetExistingLabel,
+        existingHint: d.targetExistingHint,
+        okLabel: d.targetOk,
+        askClient: d.targetAskClient === '1',
+        exclude: d.targetExclude || '',
       };
     }
     if (ACCEPT_ACTION.test(action)) {
@@ -180,7 +184,7 @@
     if (trigger.type && trigger.type !== 'submit') return;
     const form = trigger.form || trigger.closest('form');
     if (!form || form.dataset.qtChosen === '1') return;
-    const config = configFor(form);
+    const config = configFor(form, trigger);
     if (!config) return;
     event.preventDefault();
     event.stopPropagation();
@@ -190,7 +194,13 @@
     setHidden(form, 'target_group_id', choice.mode === 'existing' ? choice.groupId : '');
     setHidden(form, 'client_name', choice.clientName || '');
     form.dataset.qtChosen = '1';
+    const formaction = trigger.getAttribute('formaction');
+    if (formaction) form.setAttribute('action', formaction);
     window.dbmShowLoader?.(choice.mode === 'existing' ? 'Adicionando à cotação…' : 'Criando cotação…');
     HTMLFormElement.prototype.submit.call(form);
   }, true);
+  // Voltar pelo navegador não deve pular a janela na próxima vez.
+  window.addEventListener('pageshow', () => {
+    document.querySelectorAll('form[data-qt-chosen]').forEach((f) => { delete f.dataset.qtChosen; });
+  });
 })();

@@ -118,6 +118,7 @@
           <p>Organize os voos e os serviços da viagem. O PDF será gerado somente em “Visualizar reserva”.</p>
         </div>
         <div class="button-row">
+          <button class="primary-button tiny itin-image-button" type="button" onclick="openItineraryImport()" title="Lê o print ou PDF do voo e monta o itinerário (o arquivo não fica salvo)">📸 Incluir via imagem</button>
           <button class="secondary-button tiny" type="button" onclick="openFlightModal('ida')">+ Incluir voo</button>
           <button class="ghost-button tiny" type="button" disabled>Buscar via fornecedor</button>
           <button class="ghost-button tiny" type="button" onclick="openLocatorModal()">Incluir via localizador</button>
@@ -441,6 +442,15 @@ html[data-theme="light"] .service-sales-message summary{color:#155b91}
 <script id="airlineOptionsData" type="application/json">{{ airline_options|default([])|tojson }}</script>
 {% include "cadastros/_pacote_comissao.html" %}
 <script src="/static/js/package-commission-20261111.js?v=2"></script>
+<!-- Preencher pacote / hospedagem / acompanhamentos por print ou PDF (lido no navegador; nada é salvo) -->
+<link rel="stylesheet" href="/static/css/service-import-20261125.css?v=3">
+<script src="/static/js/flight-import-parser-20261125.js?v=4" defer></script>
+<script src="/static/js/service-import-parser-20261125.js?v=10" defer></script>
+<script src="/static/js/ocr-prep-20261125.js?v=2" defer></script>
+<script src="/static/js/dbm-doc-reader-20261125.js?v=3" defer></script>
+<script src="/static/js/service-import-20261125.js?v=2" defer></script>
+<script src="/static/js/itinerary-import-20261125.js?v=3" defer></script>
+<script src="/static/js/sales-message-20261125.js?v=1" defer></script>
 <script>
 function readJsonData(id, fallback){
   try {
@@ -580,7 +590,7 @@ function flightStatusLabel(s){return {pendente:'Notificar Check-in 48h',notifica
 function stopCountForFlight(f){const c=String(f.connections||'Direto').toLowerCase(); if(Array.isArray(f.stops)&&f.stops.length)return f.stops.length; if(c.includes('1'))return 2; if(c.includes('2'))return 3; if(c.includes('3'))return 4; if(c.includes('múlt')||c.includes('mult'))return 2; return 0;}
 function renderFlights(){
   const box=document.getElementById('flightsList');
-  if(!flights.length){box.innerHTML='<div class="empty-strip pro-empty">Nenhum voo incluído. Use “Incluir voo” para montar o itinerário da reserva.</div>';return;}
+  if(!flights.length){box.innerHTML='<div class="empty-strip pro-empty">Nenhum voo incluído. Use “Incluir via imagem” (cole o print do voo) ou “Incluir voo” para montar o itinerário da reserva.</div>';return;}
   box.innerHTML=flights.map((f,i)=>{
     const dep=f.departure_date||f.date||''; const arr=f.arrival_date||''; const stops=stopCountForFlight(f);
     const connectionLabel=stops ? `${Math.max(1,stops-1)} parada${Math.max(1,stops-1)>1?'s':''}` : (f.connections||'Direto');

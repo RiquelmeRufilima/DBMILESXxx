@@ -15,5 +15,15 @@ backups
 tests/
 .pytest_cache/
 
+# Nunca enviar cópias e backups para o Vercel
+*.bak
+*.bak_*
+*-ISIVIAGENS*
+app_BACKUP*
+download*
+patch_manifest.json
+relatorio_auditoria.json
+README*.md
+
 # Scripts de manutenção: rodam no Codespaces, não no servidor
 scripts/

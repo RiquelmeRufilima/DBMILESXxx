@@ -160,3 +160,8 @@ html[data-theme='light'] .dbm-reference-time-side .dbm-itinerary-duration{color:
 @media(max-width:800px){.dbm-reference-schedules .dbm-timing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.dbm-layout-reference .dbm-status-grid,.dbm-layout-reference .dbm-condition-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dbm-reference-schedules .dbm-timing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){.dbm-layout-reference .dbm-status-grid,.dbm-layout-reference .dbm-condition-grid,.dbm-reference-schedules .dbm-timing-grid{grid-template-columns:1fr}}
+
+/* Taxas e identificação: sempre aberto em todas as opções */
+.dbm-itinerary-fees.is-always-open>summary{cursor:default;list-style:none;pointer-events:none}
+.dbm-itinerary-fees.is-always-open>summary::-webkit-details-marker{display:none}
+.dbm-itinerary-fees.is-always-open>summary::marker{content:""}

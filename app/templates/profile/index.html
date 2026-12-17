@@ -27,7 +27,7 @@
         </label>
         <div class="profile-contact-actions">
           <button class="secondary-button" type="button" id="copyContactId" {% if not user.contact_id %}disabled{% endif %}>Copiar ID</button>
-          <a class="secondary-button" href="/company/chat">Abrir chat</a>
+          
         </div>
       </div>
       <label>Sobre você<textarea name="bio" rows="4" placeholder="Opcional">{{ profile.bio or '' }}</textarea></label>

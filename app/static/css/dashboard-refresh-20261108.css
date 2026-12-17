@@ -81,3 +81,28 @@ html[data-theme="light"] .dbm-home-hero{box-shadow:0 16px 42px rgba(10,55,99,.13
 @media(max-width:760px){.dbm-home-hero{grid-template-columns:1fr}.dbm-home-hero-side{display:none}.dbm-home-refresh{gap:18px}.dbm-home-kpi-grid,.dbm-home-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}.dbm-home-aside{grid-template-columns:1fr}.dbm-home-panel{padding:15px}.dbm-leg-baggage-cards,.dbm-company-photo-inputs{grid-template-columns:1fr}}
 @media(max-width:500px){.dbm-home-kpi-grid,.dbm-home-shortcuts{grid-template-columns:1fr}.dbm-home-hero{padding:19px;border-radius:18px}.dbm-home-kpi{padding:14px}.dbm-home-hero-actions{width:100%}.dbm-home-action-primary,.dbm-home-action-secondary{flex:1 1 100%}.dbm-home-shortcut{padding:13px}.dbm-home-section-detail{display:none}}
 @media(prefers-reduced-motion:reduce){.dbm-home-refresh a,.dbm-home-refresh .dbm-home-kpi{transition:none}}
+/* Valor da bagagem adicional por unidade (todas as opções/programas) */
+.dbm-bag-unit-price{display:grid!important;gap:8px;margin:10px 0 4px;padding:14px 16px!important;border-radius:14px;background:color-mix(in srgb,var(--amber,#f59e0b) 7%,var(--panel));border:1px solid color-mix(in srgb,var(--amber,#f59e0b) 30%,var(--border))}
+.dbm-bag-unit-price .dbm-bag-unit-title{font-size:.87rem;font-weight:700;color:var(--text)}
+.dbm-bag-unit-price input{max-width:320px}
+.dbm-bag-unit-price small{font-size:.72rem;color:var(--muted)}
+.dbm-leg-baggage-cards[data-count="1"]{grid-template-columns:minmax(0,1fr)}
+/* Valor da bagagem + "Todos os trechos / Só na ida" lado a lado */
+.dbm-bag-price-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,300px);gap:12px;align-items:stretch;margin:10px 0 4px}
+.dbm-bag-price-row .dbm-bag-unit-price{margin:0}
+.dbm-bag-price-scope{display:flex;flex-direction:column;justify-content:center;gap:8px;padding:14px 16px;border-radius:14px;background:color-mix(in srgb,var(--blue,#3b82f6) 7%,var(--panel));border:1px solid color-mix(in srgb,var(--blue,#3b82f6) 30%,var(--border))}
+.dbm-bag-price-scope-title{font-size:.8rem;font-weight:700;color:var(--muted)}
+.dbm-bag-price-scope label{display:flex!important;align-items:center;gap:9px;cursor:pointer;font-size:.88rem;font-weight:600;color:var(--text);padding:8px 10px;border-radius:10px;border:1px solid var(--border)}
+.dbm-bag-price-scope label:has(input:checked){border-color:var(--cyan,#22d3ee);background:color-mix(in srgb,var(--cyan,#22d3ee) 12%,transparent)}
+.dbm-bag-price-scope input{width:auto;margin:0}
+@media(max-width:760px){.dbm-bag-price-row{grid-template-columns:1fr}}
+/* Várias taxas adicionais */
+.dbm-extra-fees{display:grid;gap:10px;grid-column:1/-1!important;width:100%}
+.dbm-extra-fees-head{display:grid;gap:3px}.dbm-extra-fees-head small{color:var(--muted);font-size:.74rem}
+.dbm-extra-fee-rows{display:grid;gap:8px}
+.dbm-extra-fee-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 40px;gap:10px;align-items:end}
+.dbm-extra-fee-row label{margin:0}
+.dbm-extra-fee-remove{height:44px;width:40px;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);font-size:1.3rem;cursor:pointer}
+.dbm-extra-fee-remove:hover{color:#f87171;border-color:#f87171}
+.dbm-extra-fee-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.dbm-extra-fee-total{font-size:.82rem;font-weight:700;color:var(--cyan,#22d3ee)}

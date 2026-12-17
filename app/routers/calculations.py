@@ -1807,8 +1807,10 @@ def _normalize_flight_details(raw: Any, selected_segments: list[dict[str, Any]],
         manual_duration = _duration_minutes_value(item.get("duration_manual"))
         raw_manual_waits = item.get("stop_waits") if isinstance(item.get("stop_waits"), list) else []
         manual_waits = [_duration_minutes_value(value) for value in raw_manual_waits[:len(stops)]]
+        # Nº do voo (ex.: "LA3456" ou "LA3601 / LA4410"): só letras, números, espaço, "/" e "-".
+        flight_number = re.sub(r"\s+", " ", re.sub(r"[^A-Z0-9 /-]", "", str(item.get("flight_number") or "").upper())).strip()[:40]
         if not any([departure_date, departure_time, arrival_date, arrival_time, stops,
-                    origin_airport, destination_airport, manual_duration,
+                    origin_airport, destination_airport, manual_duration, flight_number,
                     any(leg.get("departure") or leg.get("arrival") for leg in normalized_legs)]):
             continue
         if not arrival_date and departure_date and arrival_time:
@@ -1859,6 +1861,7 @@ def _normalize_flight_details(raw: Any, selected_segments: list[dict[str, Any]],
             "is_direct": not stops,
             "preferred": bool(item.get("preferred")),
             "_source_index": source_index,
+            **({"flight_number": flight_number} if flight_number else {}),
         })
     # Uma única opção destacada por sentido. Cotações antigas usam a primeira.
     seen = set()
@@ -2811,6 +2814,20 @@ def _safe_history_group_card(db: Session, user, group: QuoteGroup) -> dict[str, 
         }
 
 
+
+def _saved_extra_fees(meta: dict) -> list[dict[str, str]]:
+    """Taxas adicionais salvas (nome + valor). Cotações antigas tinham uma só."""
+    fees = meta.get("extra_fees")
+    if isinstance(fees, list) and fees:
+        return [{"name": str(f.get("name") or ""), "value": "" if f.get("value") is None else str(f.get("value"))} for f in fees if isinstance(f, dict)]
+    value = str(meta.get("extra_value") or "").strip()
+    name = str(meta.get("extra_name") or "").strip()
+    try:
+        positive = float(value.replace(",", ".")) > 0 if value else False
+    except ValueError:
+        positive = False
+    return [{"name": name, "value": value}] if (name or positive) else []
+
 @router.get("/new")
 def new_calculation(request: Request, db: Session = Depends(get_db)):
     """Abre a calculadora com uma tentativa automática de recuperação.
@@ -3173,6 +3190,8 @@ def _new_calculation_impl(
             field_display_values=field_display_values,
             field_semantic_types=field_semantic_types,
             calculation_fields=calculation_fields,
+            saved_extra_fees=_saved_extra_fees(field_values.get("_meta") if isinstance(field_values.get("_meta"), dict) else {}),
+            bag_unit_field=next((f for f in (calculation_fields or []) if getattr(f, "key", None) == "bagagem_unitaria"), None),
             option_id=option_id,
             option_bags=option_bags,
             option_meta=(field_values.get("_meta", {}) if isinstance(field_values.get("_meta"), dict) else {}),
@@ -3929,7 +3948,21 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse(f"/calculations/new?group_id={group.id}&variant_key={variant_key}&airline_id={airline.id}", status_code=303)
 
     try:
-        extra_value = 0.0 if is_skip_record else _parse_amount(form.get("extra_value") or 0, field_name="custo adicional")
+        extra_fees: list[dict[str, Any]] = []
+        extra_value = 0.0
+        if not is_skip_record and ("extra_fee_name_1" in form or "extra_fee_value_1" in form):
+            # Várias taxas adicionais, cada uma com nome e valor.
+            for n in range(1, 21):
+                if f"extra_fee_name_{n}" not in form and f"extra_fee_value_{n}" not in form:
+                    break
+                fee_name = " ".join(str(form.get(f"extra_fee_name_{n}") or "").split())[:80]
+                fee_label = f'"{fee_name}"' if fee_name else str(n)
+                fee_value = _parse_amount(form.get(f"extra_fee_value_{n}") or 0, field_name=f"valor da taxa {fee_label}")
+                if fee_value > 0:
+                    extra_fees.append({"name": fee_name or f"Taxa adicional {len(extra_fees) + 1}", "value": round(fee_value, 2)})
+            extra_value = round(sum(fee["value"] for fee in extra_fees), 2)
+        elif not is_skip_record:
+            extra_value = _parse_amount(form.get("extra_value") or 0, field_name="custo adicional")
         skip_value = _parse_amount(form.get("skip_value") or 0, field_name="valor do Skip") if is_skip_record else 0.0
         skip_commission = _parse_amount(form.get("skip_commission") or 0, field_name="comissão") if is_skip_record else 0.0
     except ValueError as exc:
@@ -3974,7 +4007,29 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
             "América do Sul ↔ EUA": 95.0,
             "EUA ↔ Panamá / Colômbia / Peru / Equador": 85.0,
         }
-        values["bagagem_unitaria"] = str(route_fees.get(values.get("rota_american"), 100.0))
+        typed_bag_price = str(form.get("bag_unit_price") or "").strip()
+        typed_bag_value = None
+        if typed_bag_price:
+            try:
+                typed_bag_value = _parse_money_field(typed_bag_price, field_name="valor da bagagem")
+            except ValueError as exc:
+                flash(request, str(exc), "error")
+                return RedirectResponse(f"/calculations/new?group_id={group.id}&variant_key={variant_key}&airline_id={airline.id}&type_id={calc_type.id}", status_code=303)
+        values["bagagem_unitaria"] = str(typed_bag_value if typed_bag_value is not None else route_fees.get(values.get("rota_american"), 100.0))
+
+    # Valor da bagagem por unidade para QUALQUER programa (milhas, consolidadora,
+    # operadora, sistema). Tipos que já têm o campo bagagem_unitaria usam o
+    # próprio campo; os demais usam bag_unit_price do bloco de bagagens.
+    has_bag_field = any(field.key == "bagagem_unitaria" for field in fields)
+    extra_bag_unit = 0.0
+    if not is_skip_record and not has_bag_field and "bagagem_unitaria" not in values:
+        raw_bag_price = str(form.get("bag_unit_price") or "").strip()
+        if raw_bag_price:
+            try:
+                extra_bag_unit = float(_parse_money_field(raw_bag_price, field_name="valor da bagagem"))
+            except ValueError as exc:
+                flash(request, str(exc), "error")
+                return RedirectResponse(f"/calculations/new?group_id={group.id}&variant_key={variant_key}&airline_id={airline.id}&type_id={calc_type.id}", status_code=303)
 
     values["_scope"] = {
         "key": selected_scope.get("key"),
@@ -4052,13 +4107,27 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
         "included_bags_per_passenger": str(form.get("included_bags_per_passenger") or "").strip(),
         "cabin_class": str(form.get("cabin_class") or "").strip(),
         "description": str(form.get("option_description") or "").strip(),
-        "extra_name": str(form.get("extra_name") or "").strip(),
-        "extra_value": str(form.get("extra_value") or "0").strip(),
+        "extra_name": " + ".join(fee["name"] for fee in extra_fees) if extra_fees else str(form.get("extra_name") or "").strip(),
+        "extra_value": str(extra_value) if extra_fees else str(form.get("extra_value") or "0").strip(),
     }
+    if extra_fees:
+        values["_meta"]["extra_fees"] = extra_fees
 
     try:
+        segment_bags: list[int] = []
+        for n in range(1, 13):
+            if f"bags_segment_{n}" not in form:
+                break
+            segment_bags.append(int(form.get(f"bags_segment_{n}") or 0))
         has_leg_bags = "bags_outbound" in form or "bags_return" in form
-        if has_leg_bags:
+        if segment_bags and scope_key == "multi_city":
+            if any(not 0 <= v <= 100 for v in segment_bags):
+                raise ValueError()
+            option_bags_count = sum(segment_bags)
+            values["_meta"]["extra_bags_segments"] = segment_bags
+            values["_meta"]["extra_bags_outbound"] = segment_bags[0]
+            values["_meta"]["extra_bags_return"] = segment_bags[-1] if len(segment_bags) > 1 else 0
+        elif has_leg_bags:
             bags_outbound = int(form.get("bags_outbound") or 0)
             bags_return = int(form.get("bags_return") or 0)
             if not 0 <= bags_outbound <= 100 or not 0 <= bags_return <= 100:
@@ -4071,10 +4140,41 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
             option_bags_count = int(form.get("bags_override") or 0)
             if not 0 <= option_bags_count <= 200:
                 raise ValueError()
+        # "Só na ida": o valor da bagagem vale apenas para o 1º trecho; os demais ficam zerados.
+        if not is_skip_record and str(form.get("bag_price_scope") or "") == "outbound" and scope_key != "return":
+            values["_meta"]["bag_price_scope"] = "outbound"
+            if isinstance(values["_meta"].get("extra_bags_segments"), list):
+                segs_bags = [v if i == 0 else 0 for i, v in enumerate(values["_meta"]["extra_bags_segments"])]
+                values["_meta"]["extra_bags_segments"] = segs_bags
+                if len(segs_bags) > 1:
+                    values["_meta"]["extra_bags_return"] = 0
+                option_bags_count = segs_bags[0]
+            elif "extra_bags_outbound" in values["_meta"]:
+                values["_meta"]["extra_bags_return"] = 0
+                option_bags_count = values["_meta"]["extra_bags_outbound"]
+        # "Só na volta": o valor da bagagem vale apenas para o último trecho (volta);
+        # ida e trechos intermediários ficam zerados. Em "Só ida"/"Trecho N" não se aplica.
+        only_outbound_scope = scope_key in {"outbound", "one_way"} or bool(re.search(r"(^|_)segment_\d+$", scope_key))
+        if not is_skip_record and str(form.get("bag_price_scope") or "") == "return" and not only_outbound_scope:
+            values["_meta"]["bag_price_scope"] = "return"
+            segs_bags = values["_meta"].get("extra_bags_segments")
+            if isinstance(segs_bags, list) and len(segs_bags) > 1:
+                last = len(segs_bags) - 1
+                segs_bags = [v if i == last else 0 for i, v in enumerate(segs_bags)]
+                values["_meta"]["extra_bags_segments"] = segs_bags
+                values["_meta"]["extra_bags_outbound"] = 0
+                values["_meta"]["extra_bags_return"] = segs_bags[last]
+                option_bags_count = segs_bags[last]
+            elif "extra_bags_return" in values["_meta"]:
+                values["_meta"]["extra_bags_outbound"] = 0
+                option_bags_count = values["_meta"]["extra_bags_return"]
         if is_skip_record:
             option_bags_count = 0
             values["_meta"].pop("extra_bags_outbound", None)
             values["_meta"].pop("extra_bags_return", None)
+            values["_meta"].pop("extra_bags_segments", None)
+        if extra_bag_unit > 0:
+            values["_meta"]["bag_unit_price"] = str(extra_bag_unit)
     except (ValueError, TypeError):
         flash(request, "Quantidade de bagagens inválida.", "error")
         return RedirectResponse(f"/calculations/new?group_id={group.id}&variant_key={variant_key}&airline_id={airline.id}&type_id={calc_type.id}", status_code=303)
@@ -4104,9 +4204,11 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
                 passengers=calculation_passengers,
                 babies=calculation_babies,
                 bags=option_bags_count,
-                extra_name=str(form.get("extra_name") or "").strip(),
+                extra_name=values["_meta"]["extra_name"],
                 extra_value=extra_value,
             )
+            if extra_fees:
+                result.breakdown["custos_adicionais"] = extra_fees
     except Exception as exc:
         flash(request, f"Não foi possível calcular: {exc}", "error")
         return RedirectResponse(f"/calculations/new?group_id={group.id}&variant_key={variant_key}&airline_id={airline.id}&type_id={calc_type.id}", status_code=303)
@@ -4114,6 +4216,31 @@ async def calculate_route(request: Request, db: Session = Depends(get_db)):
     # O custo de bagagens pagas só é somado se o agente marcar essa
     # opção expressamente. Sem a marcação, as fórmulas atuais não mudam.
     # A venda adicional é informativa; o preço ao cliente segue em Editar lucro.
+    # Bagagem adicional cobrada também quando o tipo de cálculo não cobrava
+    # (fórmulas sem "bagagens" e programas sem o campo bagagem_unitaria).
+    if not is_skip_record and option_bags_count > 0:
+        uses_legacy = bool(calc_type.legacy_key and (airline.engine_type == "legacy" or calc_type.legacy_key == "valor_site"))
+        formula_has_bags = bool(re.search(r"\b(bagagens|bagagem_unitaria)\b", str(calc_type.formula or "")))
+        if extra_bag_unit > 0:
+            bag_unit = extra_bag_unit
+        elif has_bag_field:
+            try:
+                bag_unit = float(str(values.get("bagagem_unitaria") or "0").replace(",", "."))
+            except ValueError:
+                bag_unit = 0.0
+        else:
+            bag_unit = 0.0
+        if not uses_legacy and not formula_has_bags and bag_unit > 0 and not float(result.baggage_total or 0) > 0:
+            bag_cost = round(option_bags_count * bag_unit, 2)
+            result.total = round(result.total + bag_cost, 2)
+            result.baggage_total = round(float(result.baggage_total or 0) + bag_cost, 2)
+            result.breakdown.update({
+                "bagagens": option_bags_count,
+                "bagagem_unitaria": round(bag_unit, 2),
+                "valor_bagagens": bag_cost,
+                "valor_base": round(float(result.breakdown.get("valor_base", result.base) or 0), 2),
+            })
+
     itinerary_extra = values.get("_itinerary_v1", {})
     if (not is_skip_record and isinstance(itinerary_extra, dict)
             and itinerary_extra.get("charge_extra_bags") is True):
@@ -4411,7 +4538,108 @@ def result_page(quote_id: int, request: Request, db: Session = Depends(get_db)):
         group_row = db.get(QuoteGroup, link.group_id)
         group_children = int(getattr(group_row, "children", 0) or 0) if group_row else 0
     group_children = max(0, min(group_children, max(0, int(quote.passengers or 1) - 1)))
-    return templates.TemplateResponse(request, "calculations/result.html", context(request, user=user, quote=quote, group_id=link.group_id if link else None, inputs=inputs, breakdown=breakdown, segments=segments, commercial_meta=commercial_meta, group_children=group_children, art_operator=art_operator))
+    try:
+        combined_parts = _combined_internal_parts(db, user, quote) if getattr(quote, "is_combined", False) else []
+    except Exception:
+        logging.getLogger(__name__).exception("Resumo interno combinado indisponível")
+        combined_parts = []
+    return templates.TemplateResponse(request, "calculations/result.html", context(request, user=user, quote=quote, group_id=link.group_id if link else None, inputs=inputs, breakdown=breakdown, segments=segments, commercial_meta=commercial_meta, group_children=group_children, art_operator=art_operator, combined_parts=combined_parts))
+
+
+def _link_quote_to_group(db: Session, quote_id: int, group_id: int, position: int) -> None:
+    """Liga a opção ao grupo sem quebrar quando sobrou um vínculo antigo.
+
+    O SQLite reaproveita o número de uma opção excluída; se o vínculo dela
+    ficou para trás, o INSERT dava "UNIQUE constraint failed:
+    web_quote_option_index.quote_id". O vínculo antigo é descartado antes.
+    """
+    db.flush()
+    qid = int(quote_id)
+    for obj in list(db.identity_map.values()):
+        if isinstance(obj, QuoteOptionIndex) and int(obj.quote_id or 0) == qid:
+            db.expunge(obj)
+    db.execute(delete(QuoteOptionIndex).where(QuoteOptionIndex.quote_id == qid))
+    db.add(QuoteOptionIndex(quote_id=qid, group_id=int(group_id), position=int(position)))
+
+
+def _combined_activity_text(quote_name: Any, scope_names: list, items: list, total_cost: float) -> str:
+    """Texto do histórico ao juntar opções. Nunca pode impedir a combinação."""
+    try:
+        parts = []
+        for k, item in enumerate(items):
+            name = (scope_names[k] if k < len(scope_names) else "") or getattr(item, "scope_label", "") or "Opção"
+            airline = getattr(getattr(item, "airline", None), "name", "") or getattr(item, "partner_airline", "") or "Companhia"
+            parts.append(f"{name} ({airline} • R$ {float(getattr(item, 'total', 0) or 0):.2f})")
+        detail = " + ".join(parts)
+    except Exception:
+        detail = " + ".join(str(x) for x in scope_names)
+    return f"Opções combinadas na cotação {quote_name}: {detail} = R$ {float(total_cost or 0):.2f}."
+
+
+# RESUMO_INTERNO_COMBINADO_20261208
+# Opção combinada: dados de cada opção juntada para o resumo interno
+# (companhia, tipo de cálculo, milhas, taxas, bagagens, custo, venda, trechos).
+def _combined_part_label(scope_key: Any, fallback: Any) -> str:
+    key = str(scope_key or "")
+    if key == "outbound":
+        return "IDA"
+    if key == "return":
+        return "VOLTA"
+    match = re.match(r"^segment_(\d+)$", key)
+    if match:
+        return f"TRECHO {match.group(1)}"
+    return str(fallback or "OPÇÃO").upper()
+
+
+def _combined_internal_parts(db: Session, user, quote) -> list[dict[str, Any]]:
+    comps = getattr(quote, "combined_components", None) or []
+    parts: list[dict[str, Any]] = []
+    for index, comp in enumerate(comps, start=1):
+        if not isinstance(comp, dict):
+            continue
+        part: dict[str, Any] = {
+            "index": index, "label": _combined_part_label(comp.get("scope_key"), comp.get("scope_label")),
+            "airline": str(comp.get("airline") or "Companhia"), "method": "", "category": "", "values": {},
+            "calc_mode": "", "bags": 0, "bag_unit": None, "bag_total": None,
+            "cost": float(comp.get("cost") or 0), "sale": float(comp.get("sale") if comp.get("sale") is not None else (comp.get("cost") or 0)),
+            "current_cost": None, "available": False, "skip_mode": str(comp.get("skip_mode") or ""),
+            "passengers": int(quote.passengers or 1),
+            "segments": [
+                {"origin": str(sg.get("origin") or ""), "destination": str(sg.get("destination") or ""), "date": str(sg.get("date") or ""), "status": str(sg.get("status") or "")}
+                for sg in (comp.get("segments") or []) if isinstance(sg, dict)
+            ],
+        }
+        try:
+            src = db.get(WebQuote, int(comp.get("quote_id") or 0))
+        except Exception:
+            src = None
+        if src is not None and _quote_allowed(user, src):
+            data = _quote_input_data(src)
+            breakdown = _safe_json(src.breakdown_json, {})
+            if not isinstance(breakdown, dict):
+                breakdown = {}
+            values: dict[str, Any] = {k: v for k, v in data.items() if not str(k).startswith("_") and isinstance(v, (str, int, float)) and not isinstance(v, bool)}
+            meta = data.get("_meta") if isinstance(data.get("_meta"), dict) else {}
+            for key in ("extra_bags_outbound", "extra_bags_return", "extra_bags_segments", "bag_price_scope", "extra_fees", "extra_name", "extra_value", "included_bags_per_passenger", "fare_brand"):
+                if key in meta:
+                    values[f"_meta_{key}"] = meta[key]
+            skip_fin = data.get("_skip_financial") if isinstance(data.get("_skip_financial"), dict) else {}
+            part.update({
+                "available": True,
+                "method": str(src.calculation_type.name or "") if src.calculation_type else ("Registro SKIP" if skip_fin.get("record_only") else ""),
+                "category": str(src.airline.catalog_category or "") if src.airline else "",
+                "values": values, "calc_mode": str(breakdown.get("modo") or ""), "bags": int(src.bags or 0),
+                "bag_unit": float(breakdown["bagagem_unitaria"]) if breakdown.get("bagagem_unitaria") is not None else None,
+                "bag_total": float(breakdown["valor_bagagens"]) if breakdown.get("valor_bagagens") is not None else None,
+                "current_cost": round(float(src.total or 0), 2), "passengers": int(src.passengers or quote.passengers or 1),
+            })
+            if skip_fin.get("record_only"):
+                scope = data.get("_scope") if isinstance(data.get("_scope"), dict) else {}
+                part["skip_value"] = float(skip_fin.get("value") or 0)
+                part["skip_commission"] = float(skip_fin.get("commission") or 0)
+                part["skip_mode"] = part["skip_mode"] or str(scope.get("skip_mode") or "normal")
+        parts.append(part)
+    return parts
 
 
 @router.post('/result/{quote_id}/observations')
@@ -6018,7 +6246,7 @@ async def duplicate_option(quote_id: int, request: Request, db: Session = Depend
                 observations=source.commercial.observations,
             ))
         next_position += 1
-        db.add(QuoteOptionIndex(quote_id=clone.id, group_id=group.id, position=next_position))
+        _link_quote_to_group(db, clone.id, group.id, next_position)
     group.updated_at = datetime.utcnow()
     db.commit()
     flash(request, f"Opção duplicada para {len(targets)} cotação(ões)/subcotação(ões). Original preservada.", "success")
@@ -6414,18 +6642,14 @@ async def combine_group_options(group_id: int, request: Request, db: Session = D
         ).all()
     )
     max_position = max((int(item.position or 0) for item in existing_links), default=0)
-    db.add(QuoteOptionIndex(
-        quote_id=combined_quote.id,
-        group_id=group_id,
-        position=max_position + 1,
-    ))
+    _link_quote_to_group(db, combined_quote.id, group_id, max_position + 1)
 
     group.updated_at = datetime.utcnow()
     _message, payload = record_quote_activity(
         db,
         user,
         group,
-        f"Opções combinadas na cotação {group.quote_name}: {' + '.join(ordered_scope_names)} = R$ {total_cost:.2f}.",
+        _combined_activity_text(group.quote_name, ordered_scope_names, source_quotes, total_cost),
         event="quote_options_combined",
         send_to_chat=False,
         record_audit=False,

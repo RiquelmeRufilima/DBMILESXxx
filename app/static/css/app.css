@@ -2500,3 +2500,9 @@ html[data-theme="light"] .nav-link.active{
     background:linear-gradient(180deg,#ffffff,#f8fbff)!important;
   }
 }
+
+/* CORES_TEMA_FALTANDO_20261210
+   --theme-soft e --theme-deep eram usadas no fundo "Suave", no menu lateral e
+   na barra do topo, mas nunca foram definidas: o navegador descartava o fundo
+   (transparente) e no modo escuro a página/menu apareciam brancos. */
+html{--theme-soft:var(--cyan);--theme-deep:var(--blue)}

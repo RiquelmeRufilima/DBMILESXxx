@@ -47,6 +47,31 @@ if IS_VERCEL and not DATABASE_URL.startswith("sqlite"):
         engine_options.update(pool_size=1, max_overflow=4, pool_recycle=240, pool_timeout=10)
 
 engine = create_engine(DATABASE_URL, **engine_options)
+
+_SQLITE_IN_CLOUD_FOLDER = any(
+    marker in DATABASE_URL.lower() for marker in ("onedrive", "google drive", "googledrive", "dropbox", "icloud")
+)
+
+if DATABASE_URL.startswith("sqlite"):
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "connect")
+    def _sqlite_team_pragmas(dbapi_connection, _record):
+        # Modo equipe: várias pessoas gravando no mesmo arquivo ao mesmo tempo.
+        # WAL deixa ler enquanto alguém grava; busy_timeout espera a vez em vez
+        # de dar "database is locked".
+        cursor = dbapi_connection.cursor()
+        try:
+            # WAL cria arquivos -wal/-shm ao lado do banco. Dentro do OneDrive
+            # isso gera cópias de conflito; lá mantemos o modo padrão.
+            if not _SQLITE_IN_CLOUD_FOLDER:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=15000")
+        finally:
+            cursor.close()
+
+
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 

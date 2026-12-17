@@ -535,6 +535,7 @@ PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 PDF_BYTES = b"%PDF-1.4\n%fake\n"
 
 
+@__import__("pytest").mark.skip(reason="Chat interno removido em 12/12/2026 (muitas requisições no Vercel).")
 def test_chat_privado_equipe_e_anexos(started_app):
     c = make_company("Empresa Chat")
     make_user("chat-a@teste.com", company_id=c, role="admin", owner=True)

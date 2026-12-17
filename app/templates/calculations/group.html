@@ -40,6 +40,11 @@ html[data-theme="light"] .quote-commercial-summary .quote-sale-value{color:#075d
 .group-combine-totals{display:flex;flex-direction:column;gap:3px;min-width:145px}
 .group-combine-totals small{color:#93c5de}
 .group-combine-totals small.is-invalid{color:#ffbdab}
+.group-combine-picked{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none;counter-reset:pick}
+.group-combine-picked li{counter-increment:pick;display:flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid #1f8aa3;border-radius:10px;background:rgba(0,0,0,.18);font-size:.8rem;color:#d9f5ff}
+.group-combine-picked li:before{content:counter(pick);display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#09cfa3;color:#05232b;font-weight:900;font-size:.72rem}
+.group-combine-picked li b{color:#fff}.group-combine-picked li small{color:#93c5de}
+.group-combine-picked li.is-dup{border-color:#ff9f7a}
 @media(max-width:750px){.group-combine-workbench > *{width:100%}}
 </style>
 
@@ -135,7 +140,7 @@ html[data-theme="light"] .quote-commercial-summary .quote-sale-value{color:#075d
             <div class="option-selection-tools">
               <label class="select-check" title="Incluir no PDF"><input type="checkbox" name="quote_ids" value="{{ quote.id }}" checked form="groupPdfForm"><span></span><small>PDF</small></label>
               {% if quote.combine_eligible %}
-              <label class="combine-choice"><input type="checkbox" name="quote_ids" value="{{ quote.id }}" form="groupCombineForm" data-combine-cost="{{ quote.total }}" data-combine-sale="{{ quote.commercial.sale_value if quote.commercial and quote.commercial.sale_value is not none else quote.total }}" data-combine-scope="{{ quote.combine_scope_key }}" data-combine-pax="{{ quote.passengers }}:{{ quote.babies }}"><span>Juntar</span></label>
+              <label class="combine-choice"><input type="checkbox" name="quote_ids" value="{{ quote.id }}" form="groupCombineForm" data-combine-cost="{{ quote.total }}" data-combine-sale="{{ quote.commercial.sale_value if quote.commercial and quote.commercial.sale_value is not none else quote.total }}" data-combine-scope="{{ quote.combine_scope_key }}" data-combine-pax="{{ quote.passengers }}:{{ quote.babies }}" data-combine-airline="{{ quote.display_airline_name or (quote.airline.name if quote.airline else 'Companhia') }}" data-combine-variant="{{ variant_block.label }}"><span>Juntar</span></label>
               {% endif %}
             </div>
             <div class="option-airline">
@@ -191,7 +196,8 @@ html[data-theme="light"] .quote-commercial-summary .quote-sale-value{color:#075d
             {% for target in group_variants %}<option value="{{ target.key }}">{{ 'Cotação principal' if target.key == 'primary' else target.name }}</option>{% endfor %}
           </select>
         </label>
-        <div class="group-combine-totals"><span>Selecionadas: <b data-combine-count>0</b></span><span>Custo: <b data-combine-cost>R$ 0,00</b></span><span>Venda: <b data-combine-sale>R$ 0,00</b></span><small data-combine-status>Selecione pelo menos duas opções.</small></div>
+        <div class="group-combine-totals"><span>Selecionadas: <b data-combine-count>0</b></span><span>Custo: <b data-combine-cost>R$ 0,00</b></span><span>Venda: <b data-combine-sale>R$ 0,00</b></span><span>Lucro: <b data-combine-profit>R$ 0,00</b></span><small data-combine-status>Selecione pelo menos duas opções.</small></div>
+        <ol class="group-combine-picked" data-combine-picked hidden></ol>
         <button class="primary-button" type="submit" data-combine-submit disabled>Juntar e somar valores</button>
       </form>
       <div class="sticky-form-actions compact-actions"><button class="primary-button large" type="submit" form="groupPdfForm"><svg class="ui-icon"><use href="#icon-file"></use></svg> Gerar PDF de cotação em grupo</button></div>
@@ -215,6 +221,28 @@ html[data-theme="light"] .quote-commercial-summary .quote-sale-value{color:#075d
    count.textContent=String(selected.length);
    cost.textContent=money(selected.reduce((sum,ch)=>sum+Number(ch.dataset.combineCost||0),0));
    sale.textContent=money(selected.reduce((sum,ch)=>sum+Number(ch.dataset.combineSale||0),0));
+   const profitBox=form.querySelector('[data-combine-profit]');
+   if(profitBox)profitBox.textContent=money(selected.reduce((sum,ch)=>sum+Math.max(0,Number(ch.dataset.combineSale||0)-Number(ch.dataset.combineCost||0)),0));
+   // Lista do que vai ser juntado, na ordem da emissão (ida antes da volta, trechos em ordem).
+   const picked=form.querySelector('[data-combine-picked]');
+   if(picked){
+     const scopeName=k=>k==='outbound'?'IDA':k==='return'?'VOLTA':(/^segment_(\d+)$/.exec(k||'')?'TRECHO '+/^segment_(\d+)$/.exec(k)[1]:'OPÇÃO');
+     const rank=k=>k==='outbound'?0:k==='return'?1:(Number((/^segment_(\d+)$/.exec(k||'')||[])[1])||99);
+     const scopes=selected.map(ch=>ch.dataset.combineScope);
+     const isRound=scopes.length===2&&scopes.includes('outbound')&&scopes.includes('return');
+     const isSeg=scopes.every(k=>/^segment_\d+$/.test(k||''));
+     const ordered=(isRound||isSeg)?selected.slice().sort((a,b)=>rank(a.dataset.combineScope)-rank(b.dataset.combineScope)):selected;
+     const seen={};scopes.forEach(k=>seen[k]=(seen[k]||0)+1);
+     picked.replaceChildren(...ordered.map(ch=>{
+       const li=document.createElement('li');const k=ch.dataset.combineScope;
+       li.classList.toggle('is-dup',(isSeg||isRound)&&seen[k]>1);
+       const b=document.createElement('b');b.textContent=scopeName(k);
+       const t=document.createElement('span');t.textContent=ch.dataset.combineAirline||'Companhia';
+       const sm=document.createElement('small');sm.textContent=money(ch.dataset.combineCost)+(ch.dataset.combineVariant?' • '+ch.dataset.combineVariant:'');
+       li.append(b,t,sm);return li;
+     }));
+     picked.hidden=!selected.length;
+   }
    submit.disabled=!valid;
    status.classList.toggle('is-invalid',selected.length>1&&!valid);
    status.textContent=!selected.length?'Selecione opções marcando Juntar.':selected.length<2?'Selecione mais uma opção.':pax.size>1?'Passageiros diferentes: escolha opções compatíveis.':selected.length>12?'Máximo de 12 opções por combinação.':'Pronto para juntar, sem apagar as opções originais.';
