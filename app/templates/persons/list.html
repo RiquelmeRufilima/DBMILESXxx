@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% from "partials/tags.html" import tag_row, tag_filter, tag_assets %}
+{% block title %}Pessoas | DBMILESX{% endblock %}
+{% block head %}<style>#pendingPersonPanel[hidden],#completePersonTable[hidden],#personEmptyState[hidden],#loadMorePersons[hidden]{display:none!important}</style>{% endblock %}
+{% block page_title %}Pessoas{% endblock %}
+{% block eyebrow %}CADASTROS{% endblock %}
+
+{% macro person_actions(person, incomplete=False) %}
+<div class="person-row-actions">
+  <button class="ghost-button small-button person-preview-button" type="button" data-person-id="{{ person.id }}" aria-label="Ver detalhes de {{ person.name }}" title="Ver detalhes">
+    <svg class="ui-icon"><use href="#icon-eye"></use></svg><span>Ver</span>
+  </button>
+  <a class="secondary-button small-button" href="/persons/{{ person.id }}/edit">{{ 'Completar' if incomplete else 'Editar' }}</a>
+  <form method="post" action="/persons/{{ person.id }}/delete" onsubmit='return confirm({{ ('Excluir definitivamente o cadastro de ' ~ (person.name)|string ~ '? Esta ação não poderá ser desfeita.')|tojson }})'>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="ghost-button small-button danger" type="submit"><svg class="ui-icon"><use href="#icon-trash"></use></svg> Excluir</button>
+  </form>
+</div>
+{% endmacro %}
+
+{% macro person_table(rows, incomplete=False) %}
+<div class="table-wrap">
+  <table class="data-table person-directory-table">
+    <thead>
+      <tr><th>Nome</th><th>CPF/RG/CNPJ</th><th>Nascimento</th><th>Telefone</th><th>Tipo</th><th>Status</th><th>Ações</th></tr>
+    </thead>
+    <tbody>
+      {% for person in rows %}
+      <tr>
+        <td><strong>{{ person.name }}</strong>{% if tags_ready %}{{ tag_row("person", person.id, person_tags.get(person.id, []), "/persons") }}{% endif %}</td>
+        <td>{{ person.cpf_cnpj or person.rg or '—' }}</td>
+        <td>{{ person.birth_date|date_br if person.birth_date else '—' }}</td>
+        <td>{{ person.mobile or person.phone or '—' }}</td>
+        <td>{{ person.person_type|title }}</td>
+        <td><span class="badge {{ 'warn' if incomplete else 'success' }}">{{ 'Incompleto' if incomplete else 'Completo' }}</span></td>
+        <td>{{ person_actions(person, incomplete) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% block content %}
+<section class="page-heading inline">
+  <div>
+    <span class="eyebrow">PESSOAS CADASTRADAS</span>
+    <h1>Clientes, passageiros e fornecedores.</h1>
+    <p>Consulte os dados principais, abra a ficha completa, edite ou exclua cadastros.</p>
+  </div>
+  <div class="action-cluster">
+    <a class="secondary-button" href="/persons/new?quick=1"><svg class="ui-icon"><use href="#icon-plus"></use></svg> Cadastro rápido</a>
+    <a class="primary-button" href="/persons/new"><svg class="ui-icon"><use href="#icon-plus-circle"></use></svg> Novo cadastro</a>
+  </div>
+</section>
+
+<form class="search-bar person-directory-search" method="get" action="/persons">
+  <svg class="ui-icon"><use href="#icon-search"></use></svg>
+  <input name="q" value="{{ search_query }}" placeholder="Buscar por nome, CPF, RG, CNPJ, e-mail ou telefone">
+  <button class="secondary-button" type="submit">Buscar</button>
+  {% if search_query or selected_tag_ids %}<a class="ghost-button" href="/persons">Limpar</a>{% endif %}
+  {% if tags_ready %}{{ tag_filter(all_tags, selected_tag_ids, "pessoa") }}{% endif %}
+</form>
+
+<section class="panel pending-person-panel" id="pendingPersonPanel" {% if not pending %}hidden{% endif %}>
+  <div class="panel-heading">
+    <div><span class="eyebrow">PENDENTES</span><h2>Cadastros incompletos</h2><p>Carregados: <span id="pendingPersonCount">{{ pending|length }}</span></p></div>
+  </div>
+  {{ person_table(pending, True) }}
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><span class="eyebrow">CADASTROS COMPLETOS</span><h2><span id="completePersonCount">{{ complete|length }}</span> carregado(s)</h2></div></div>
+  <div id="completePersonTable" {% if not complete %}hidden{% endif %}>
+    {{ person_table(complete, False) }}
+  </div>
+  <div id="personEmptyState" {% if pending or complete or has_more %}hidden{% endif %} class="empty-state"><svg class="empty-icon"><use href="#icon-user"></use></svg><h3>Nenhuma pessoa cadastrada</h3><p>Clique em “Novo cadastro” para começar.</p><a class="primary-button" href="/persons/new">Cadastrar pessoa</a></div>
+</section>
+<div class="load-more-area" style="display:flex;justify-content:center;margin:18px 0 25px">
+  <button class="secondary-button" type="button" id="loadMorePersons" data-offset="{{ next_offset }}" {% if not has_more %}hidden{% endif %}>Carregar mais 20 pessoas</button>
+  <span id="personsLoadStatus" role="status" aria-live="polite" class="muted"></span>
+</div>
+
+<dialog id="personPreviewModal" class="modal-dialog person-preview-modal">
+  <div class="modal-head">
+    <div><span class="eyebrow">FICHA DA PESSOA</span><h2 id="personPreviewTitle">Carregando...</h2></div>
+    <button class="icon-button" type="button" data-close-person-preview aria-label="Fechar">×</button>
+  </div>
+  <div id="personPreviewLoading" class="person-preview-loading">Carregando informações...</div>
+  <div id="personPreviewContent" hidden>
+    <section class="person-main-preview" id="personMainPreview"></section>
+    <div class="person-detail-sections" id="personDetailSections"></div>
+  </div>
+  <div class="modal-actions">
+    <button class="ghost-button" type="button" data-close-person-preview>Fechar</button>
+    <a class="primary-button" id="personPreviewEdit" href="#">Editar cadastro</a>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const modal=document.getElementById('personPreviewModal');
+  const loading=document.getElementById('personPreviewLoading');
+  const content=document.getElementById('personPreviewContent');
+  const title=document.getElementById('personPreviewTitle');
+  const main=document.getElementById('personMainPreview');
+  const sections=document.getElementById('personDetailSections');
+  const edit=document.getElementById('personPreviewEdit');
+  if(!modal) return;
+
+  const value=(raw, fallback='—') => raw === null || raw === undefined || raw === '' ? fallback : String(raw);
+  const dateBr=(raw) => {
+    if(!raw) return '—';
+    const match=String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : String(raw);
+  };
+  const moneyBr=(raw) => Number(raw||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  const row=(label, raw) => {
+    const div=document.createElement('div');
+    const small=document.createElement('small'); small.textContent=label;
+    const strong=document.createElement('strong'); strong.textContent=value(raw);
+    div.append(small,strong); return div;
+  };
+  const section=(heading, fields) => {
+    const box=document.createElement('section'); box.className='person-detail-section';
+    const h=document.createElement('h3'); h.textContent=heading; box.appendChild(h);
+    const grid=document.createElement('div'); grid.className='person-detail-grid';
+    fields.forEach(([label, raw])=>grid.appendChild(row(label,raw)));
+    box.appendChild(grid); return box;
+  };
+
+  async function openPreview(personId){
+    loading.hidden=false; content.hidden=true; title.textContent='Carregando...';
+    edit.href=`/persons/${personId}`; modal.showModal();
+    try{
+      const response=await fetch(`/persons/${personId}/json`,{headers:{Accept:'application/json'}});
+      if(!response.ok) throw new Error('Não foi possível abrir este cadastro.');
+      const p=await response.json();
+      title.textContent=p.name||'Pessoa';
+      edit.href=`/persons/${p.id}`;
+      main.replaceChildren(
+        row('Nome',p.name), row('CPF/RG/CNPJ',p.cpf_cnpj||p.rg),
+        row('Data de nascimento',dateBr(p.birth_date)), row('Telefone',p.mobile||p.phone)
+      );
+      sections.replaceChildren(
+        section('Contato',[['Telefone',p.phone],['Celular / WhatsApp',p.mobile],['E-mail',p.email],['Site',p.website],['Chave Pix',p.pix_key],['Aceita comunicação',p.accepts_communication?'Sim':'Não']]),
+        section('Documentos',[['CPF/CNPJ',p.cpf_cnpj],['RG',p.rg],['Documento estrangeiro',p.foreign_id],['Data de nascimento',dateBr(p.birth_date)],['Passaporte',p.passport],['Emissão do passaporte',dateBr(p.passport_issue_date)],['Validade do passaporte',dateBr(p.passport_expiry_date)],['Nacionalidade do passaporte',p.passport_nationality],['Visto',p.visa],['Validade do visto',dateBr(p.visa_expiry_date)],['Órgão emissor',p.issuing_agency]]),
+        section('Informações pessoais',[['Tipo',p.person_type],['Nacionalidade',p.nationality],['Estado civil',p.marital_status],['Gênero',p.gender],['Profissão',p.profession],['Renda',moneyBr(p.income)],['Canal de venda',p.sales_channel],['Contato de emergência',p.emergency_contact_name],['Telefone de emergência',p.emergency_contact_phone],['Cadastro',p.is_complete?'Completo':'Incompleto']]),
+        section('Endereço',[['País',p.country],['CEP',p.postal_code],['Estado',p.state],['Cidade',p.city],['Bairro',p.neighborhood],['Rua',p.street],['Número',p.number],['Complemento',p.complement]]),
+        section('Observações',[['Notas',p.notes]])
+      );
+      loading.hidden=true; content.hidden=false;
+    }catch(error){
+      loading.textContent=error.message||'Erro ao carregar cadastro.';
+      title.textContent='Cadastro indisponível';
+    }
+  }
+
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('.person-preview-button');
+    if(button) openPreview(button.dataset.personId);
+  });
+  document.querySelectorAll('[data-close-person-preview]').forEach(button=>button.addEventListener('click',()=>modal.close()));
+  modal.addEventListener('click',event=>{if(event.target===modal) modal.close();});
+
+  const more=document.getElementById('loadMorePersons');
+  const feedback=document.getElementById('personsLoadStatus');
+  more?.addEventListener('click',async()=>{
+    if(more.disabled)return;
+    more.disabled=true; more.textContent='Carregando...'; feedback.textContent='';
+    try{
+      const params=new URLSearchParams(location.search);
+      params.set('offset',more.dataset.offset); params.set('partial','true');
+      const response=await fetch(`/persons?${params}`,{headers:{Accept:'text/html'},credentials:'same-origin'});
+      if(!response.ok)throw new Error('Não foi possível carregar os próximos cadastros.');
+      const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+      for(const [kind,panel,holder,count] of [
+        ['pending','pendingPersonPanel','pendingPersonPanel','pendingPersonCount'],
+        ['complete',null,'completePersonTable','completePersonCount']
+      ]){
+        const rows=[...doc.querySelectorAll(`[data-person-batch="${kind}"] tbody tr`)];
+        if(!rows.length)continue;
+        const root=document.getElementById(holder);
+        if(panel)root.hidden=false; else root.hidden=false;
+        root.querySelector('tbody').append(...rows);
+        document.getElementById(count).textContent=root.querySelectorAll('tbody tr').length;
+      }
+      const batch=doc.getElementById('personBatch');
+      if(!batch)throw new Error('Resposta inválida.');
+      more.dataset.offset=batch.dataset.nextOffset;
+      more.hidden=batch.dataset.hasMore!=='1';
+      feedback.textContent=more.hidden?'Todos os cadastros foram carregados.':'';
+    }catch(err){feedback.textContent=err.message||'Erro ao carregar.';}
+    finally{more.disabled=false;more.textContent='Carregar mais 20 pessoas';}
+  });
+})();
+</script>
+{% if tags_ready %}{{ tag_assets(all_tags, csrf_token) }}{% endif %}
+{% endblock %}

@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Início | DBMILESX{% endblock %}
+{% block page_title %}Visão geral{% endblock %}
+{% block eyebrow %}CENTRAL DE OPERAÇÃO{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/dashboard-refresh-20261108.css?v=4"><link rel="stylesheet" href="/static/css/tutorial-20261108.css?v=1">{% endblock %}
+{% block content %}
+<div class="dbm-home-refresh">
+  <section class="dbm-home-hero" aria-label="Resumo da operação">
+    <div class="dbm-home-hero-glow" aria-hidden="true"></div>
+    <div class="dbm-home-hero-main">
+      <div class="dbm-home-hero-top">
+        <span class="dbm-home-pill"><span class="dbm-pulse-dot"></span> Central de operações</span>
+        {% if user.company %}<span class="dbm-home-company">
+          {% if user.company.logo_path %}<img src="/company/logo" alt="" onerror="this.style.display='none'">{% endif %}
+          {{ user.company.name }}
+        </span>{% endif %}
+      </div>
+      <h1>Bom trabalho, {{ user.name.split(' ')[0] }}<span class="dbm-home-greeting-period">.</span></h1>
+      <p>Suas cotações, o que precisa de atenção e os atalhos da equipe em um só lugar.</p>
+      <div class="dbm-home-hero-actions">
+        <a class="dbm-home-action-primary" href="/calculations/new?clean=1"><svg class="ui-icon"><use href="#icon-plus-circle"></use></svg> Criar nova cotação</a>
+        <a class="dbm-home-action-secondary" href="/calculations/history"><svg class="ui-icon"><use href="#icon-clock"></use></svg> Ver histórico</a>
+      </div>
+    </div>
+    <aside class="dbm-home-hero-side" aria-label="Atividade da equipe">
+      <div class="dbm-home-side-icon"><svg class="ui-icon"><use href="#icon-plane"></use></svg></div>
+      <span>Histórico da operação</span>
+      <strong>{{ total_quotes }}</strong>
+      <small>cotações registradas no seu histórico visível</small>
+      <a href="/calculations/history">Explorar cotações <svg class="ui-icon"><use href="#icon-chevron"></use></svg></a>
+    </aside>
+  </section>
+
+  <section class="dbm-home-section" aria-label="Indicadores">
+    <div class="dbm-home-section-head"><div><span class="eyebrow">SEUS NÚMEROS</span><h2>Visão rápida</h2></div><span class="dbm-home-section-detail">Dados das cotações visíveis</span></div>
+    <div class="dbm-home-kpi-grid">
+      <a href="/calculations/history" class="dbm-home-kpi dbm-kpi-blue"><span class="dbm-home-kpi-label">Cotações <svg class="ui-icon"><use href="#icon-calculator"></use></svg></span><strong>{{ total_quotes }}</strong><small>Acesse todas as cotações</small></a>
+      <div class="dbm-home-kpi dbm-kpi-green"><span class="dbm-home-kpi-label">Volume de cotações <svg class="ui-icon"><use href="#icon-dollar"></use></svg></span><strong>{{ total_value|money }}</strong><small>Somatório, não representa faturamento</small></div>
+      <a href="/airlines" class="dbm-home-kpi dbm-kpi-violet"><span class="dbm-home-kpi-label">Companhias próprias <svg class="ui-icon"><use href="#icon-plane"></use></svg></span><strong>{{ custom_airlines }}</strong><small>Regras e cálculos personalizados</small></a>
+      <a href="/notifications" class="dbm-home-kpi dbm-kpi-amber"><span class="dbm-home-kpi-label">Notificações <svg class="ui-icon"><use href="#icon-bell"></use></svg></span><strong>{{ unread_count }}</strong><small>{{ 'Tudo em dia' if unread_count == 0 else 'Aguardando sua leitura' }}</small></a>
+    </div>
+  </section>
+
+  <section class="dbm-home-section" aria-label="Atalhos">
+    <div class="dbm-home-section-head"><div><span class="eyebrow">ATALHOS</span><h2>Continue seu trabalho</h2></div></div>
+    <div class="dbm-home-shortcuts">
+      <a class="dbm-home-shortcut" href="/calculations/new?clean=1"><span class="dbm-shortcut-icon dbm-shortcut-cyan"><svg class="ui-icon"><use href="#icon-calculator"></use></svg></span><span><strong>Nova cotação</strong><small>Começar do zero</small></span><svg class="ui-icon dbm-shortcut-arrow"><use href="#icon-chevron"></use></svg></a>
+      
+      <a class="dbm-home-shortcut" href="/tutorial"><span class="dbm-shortcut-icon dbm-shortcut-cyan"><svg class="ui-icon"><use href="#icon-book-open"></use></svg></span><span><strong>Tutorial</strong><small>Assista às videoaulas do sistema</small></span><svg class="ui-icon dbm-shortcut-arrow"><use href="#icon-chevron"></use></svg></a>
+      <a class="dbm-home-shortcut" href="/tasks"><span class="dbm-shortcut-icon dbm-shortcut-purple"><svg class="ui-icon"><use href="#icon-tasks"></use></svg></span><span><strong>Tarefas</strong><small>Acompanhar pendências</small></span><svg class="ui-icon dbm-shortcut-arrow"><use href="#icon-chevron"></use></svg></a>
+      <a class="dbm-home-shortcut" href="/requests/links"><span class="dbm-shortcut-icon dbm-shortcut-green"><svg class="ui-icon"><use href="#icon-link"></use></svg></span><span><strong>Gerar link</strong><small>Formulários de solicitação</small></span><svg class="ui-icon dbm-shortcut-arrow"><use href="#icon-chevron"></use></svg></a>
+    </div>
+  </section>
+
+  <div class="dbm-home-bottom-grid">
+    <section class="dbm-home-panel dbm-home-activity">
+      <div class="dbm-home-panel-heading"><div><span class="eyebrow">ATIVIDADE</span><h2>Cotações recentes</h2><p>Suas últimas cotações disponíveis</p></div><a href="/calculations/history">Ver todas <svg class="ui-icon"><use href="#icon-chevron"></use></svg></a></div>
+      {% if recent_quotes %}
+      <div class="dbm-home-quote-table-wrap">
+        <table class="dbm-home-quote-table">
+          <thead><tr><th>Cliente / cotação</th><th>Rota</th><th>Companhia</th><th>Valor</th><th><span class="dbm-sr-only">Abrir</span></th></tr></thead>
+          <tbody>{% for quote in recent_quotes %}<tr>
+            <td><a class="dbm-home-quote-name" href="/calculations/result/{{ quote.id }}">{{ quote.quote_name or 'Cotação' }}</a><small>{{ quote.created_at|brt('%d/%m/%Y %H:%M') }}</small></td>
+            <td><span class="dbm-home-route">{{ quote.origin or '—' }} <span>→</span> {{ quote.destination or '—' }}</span></td>
+            <td>{{ quote.airline.name if quote.airline else 'Importada' }}</td>
+            <td><strong class="dbm-home-amount">{{ quote.total|money(quote.currency) }}</strong></td>
+            <td><a class="dbm-home-open" href="/calculations/result/{{ quote.id }}" aria-label="Abrir cotação {{ quote.quote_name or 'sem nome' }}"><svg class="ui-icon"><use href="#icon-chevron"></use></svg></a></td>
+          </tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      {% else %}<div class="dbm-home-empty"><svg class="ui-icon"><use href="#icon-sparkles"></use></svg><h3>Comece com sua primeira cotação</h3><p>Suas cotações mais recentes aparecerão aqui.</p><a class="secondary-button" href="/calculations/new?clean=1">Criar cotação</a></div>{% endif %}
+    </section>
+
+    <aside class="dbm-home-aside">
+      <section class="dbm-home-panel dbm-home-attention">
+        <div class="dbm-home-panel-heading"><div><span class="eyebrow">ACOMPANHAMENTO</span><h2>Precisa de atenção</h2></div></div>
+        <a class="dbm-home-attention-row" href="/tasks"><span class="dbm-attention-icon"><svg class="ui-icon"><use href="#icon-tasks"></use></svg></span><span><strong>Tarefas pendentes</strong><small>{% if pending_tasks %}{{ pending_tasks|length }} tarefa(s) mais recente(s){% else %}Nenhuma tarefa pendente{% endif %}</small></span><svg class="ui-icon"><use href="#icon-chevron"></use></svg></a>
+        <a class="dbm-home-attention-row" href="/persons/pending"><span class="dbm-attention-icon dbm-attention-green"><svg class="ui-icon"><use href="#icon-briefcase"></use></svg></span><span><strong>Cadastros incompletos</strong><small>{% if pending_persons %}{{ pending_persons|length }} cadastro(s) recente(s){% else %}Nenhum cadastro incompleto{% endif %}</small></span><svg class="ui-icon"><use href="#icon-chevron"></use></svg></a>
+        <a class="dbm-home-attention-row" href="/requests/inbox"><span class="dbm-attention-icon dbm-attention-blue"><svg class="ui-icon"><use href="#icon-inbox"></use></svg></span><span><strong>Solicitações</strong><small>Conferir novas solicitações</small></span><svg class="ui-icon"><use href="#icon-chevron"></use></svg></a>
+      </section>
+      <section class="dbm-home-panel dbm-home-tools">
+        <div class="dbm-home-panel-heading"><div><span class="eyebrow">FERRAMENTAS</span><h2>Acessos úteis</h2></div></div>
+        {% if user.role in ['admin', 'gerente'] or user.is_owner %}<a href="/admin"><svg class="ui-icon"><use href="#icon-shield"></use></svg> Administração <svg class="ui-icon"><use href="#icon-chevron"></use></svg></a>{% else %}<a href="/member"><svg class="ui-icon"><use href="#icon-briefcase"></use></svg> Meu painel <svg class="ui-icon"><use href="#icon-chevron"></use></svg></a>{% endif %}
+        {% if user.company_id %}<a href="/company#identidade"><svg class="ui-icon"><use href="#icon-palette"></use></svg> Identidade da empresa <svg class="ui-icon"><use href="#icon-chevron"></use></svg></a>{% endif %}
+        <a href="/settings"><svg class="ui-icon"><use href="#icon-palette"></use></svg> Aparência do sistema <svg class="ui-icon"><use href="#icon-chevron"></use></svg></a>
+      </section>
+    </aside>
+  </div>
+</div>
+{% if show_tutorial_welcome %}
+<div class="dbm-tutorial-welcome-backdrop" aria-hidden="false">
+  <section class="dbm-tutorial-welcome-dialog" role="dialog" aria-modal="true" aria-labelledby="dbmWelcomeTitle" aria-describedby="dbmWelcomeDesc">
+    <span class="dbm-tutorial-welcome-icon"><svg class="ui-icon"><use href="#icon-book-open"></use></svg></span>
+    <span class="dbm-tutorial-welcome-caption">BEM-VINDO AO DBMILESX</span>
+    <h2 id="dbmWelcomeTitle">Que bom ter você por aqui!</h2>
+    <p id="dbmWelcomeDesc">Preparamos uma aba <strong>Tutorial</strong> para você aprender a usar o sistema. Comece com o vídeo de cotação; outros materiais serão adicionados depois.</p>
+    <form action="/tutorial/welcome" method="post" class="dbm-tutorial-welcome-actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" name="destination" value="tutorial" class="dbm-tutorial-welcome-primary" autofocus>Assistir ao tutorial <svg class="ui-icon"><use href="#icon-arrow-right"></use></svg></button>
+      <button type="submit" name="destination" value="later" class="dbm-tutorial-welcome-later">Agora não</button>
+    </form>
+    <p class="dbm-tutorial-welcome-footnote">Você pode voltar à aba Tutorial a qualquer momento pelo menu.</p>
+  </section>
+</div>
+{% endif %}
+{% if show_news and not show_tutorial_welcome %}
+<div class="dbm-tutorial-welcome-backdrop" aria-hidden="false">
+  <section class="dbm-tutorial-welcome-dialog dbm-news-dialog" role="dialog" aria-modal="true" aria-labelledby="dbmNewsTitle" aria-describedby="dbmNewsDesc">
+    <span class="dbm-tutorial-welcome-icon"><svg class="ui-icon"><use href="#icon-book-open"></use></svg></span>
+    <span class="dbm-tutorial-welcome-caption">NOVIDADES NO DBMILESX</span>
+    <h2 id="dbmNewsTitle">Tem tutorial novo e mais coisas por aqui!</h2>
+    <p id="dbmNewsDesc">A aba <strong>Tutorial</strong> agora tem vídeos narrados e guias passo a passo, separados por assunto.</p>
+    <ul class="dbm-news-list">
+      <li><strong>8 vídeos com narração</strong>: cotação, cálculo, consolidadoras, lucro, aceite, acompanhamentos e programas.</li>
+      <li><strong>Voo aceito</strong> pode ir para uma cotação nova ou somar numa cotação que já existe.</li>
+      <li><strong>Arte com "Operado por"</strong>: mostra a companhia que voa e por quem foi emitido.</li>
+      <li><strong>Lucro real</strong> no resumo interno quando o cartão é sem juros.</li>
+    </ul>
+    <form action="/tutorial/novidades" method="post" class="dbm-tutorial-welcome-actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" name="destination" value="tutorial" class="dbm-tutorial-welcome-primary" autofocus>Ver os tutoriais <svg class="ui-icon"><use href="#icon-arrow-right"></use></svg></button>
+      <button type="submit" name="destination" value="later" class="dbm-tutorial-welcome-later">Agora não</button>
+    </form>
+    <p class="dbm-tutorial-welcome-footnote">Este aviso aparece só uma vez. Os tutoriais ficam sempre no menu Tutorial.</p>
+  </section>
+</div>
+<style>
+.dbm-news-list{margin:4px 0 6px;padding:0;list-style:none;display:grid;gap:8px;text-align:left}
+.dbm-news-list li{position:relative;padding:9px 12px 9px 34px;border-radius:12px;background:color-mix(in srgb,var(--cyan,#24b7d3) 8%,transparent);border:1px solid color-mix(in srgb,var(--cyan,#24b7d3) 22%,transparent);font-size:.9rem;line-height:1.45}
+.dbm-news-list li:before{content:"✓";position:absolute;left:12px;top:9px;color:var(--cyan,#24b7d3);font-weight:900}
+</style>
+{% endif %}
+{% endblock %}

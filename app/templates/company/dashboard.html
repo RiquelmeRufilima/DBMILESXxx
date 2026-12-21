@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+{% block title %}Empresa | DBMILESX{% endblock %}
+{% block page_title %}{{ company.name }}{% endblock %}
+{% block eyebrow %}EMPRESA E EQUIPE{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/dashboard-refresh-20261108.css?v=4">{% endblock %}
+{% block content %}
+<section class="hero-panel company-hero company-brand-hero dbm-company-hero{% if company_cover_path %} has-cover{% endif %}" id="company-top">
+  {% if company_cover_path %}<div class="dbm-company-cover-photo" role="img" aria-label="Capa da empresa" style="background-image:url('/company/cover')"></div>{% endif %}
+  <div class="company-brand-lockup">
+    <div class="company-brand-avatar">{% if company.logo_path %}<img src="/company/logo" alt="{{ company.name }}" onerror="this.style.display='none';this.nextElementSibling.hidden=false"><span class="dbm-company-logo-fallback" hidden>{{ company.name[:2]|upper }}</span>{% else %}<svg class="empty-icon"><use href="#icon-building"></use></svg>{% endif %}</div>
+    <div><span class="eyebrow">OPERAÇÃO COMPARTILHADA</span><h1>{{ company.name }}</h1><p>Todos os membros usam a mesma empresa, compartilham o histórico e ficam identificados nas cotações que criarem.</p></div>
+  </div>
+  <div class="form-actions">
+    {% if can_manage_members and remaining_slots > 0 %}<a class="secondary-button" href="#codigo-entrada" data-invite-shortcut="1">＋ Convidar membro</a>{% endif %}
+    {% if not user.is_owner %}
+    <form method="post" action="/company/leave" onsubmit='return confirm({{ ('Sair de ' ~ (company.name)|string ~ '? Sua conta DBMILESX continuará ativa e você poderá criar ou entrar em outra empresa depois.')|tojson }})'>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="ghost-button danger" type="submit" data-confirm-ignore="1">Sair da empresa</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="stats-grid">
+  <article class="stat-card"><span>Equipe ativa</span><strong>{{ active_count }}</strong><small>Principal + membros ativos</small></article>
+  <article class="stat-card"><span>Usuários adicionais</span><strong>{{ team_count }}/{{ max_team_users }}</strong><small>{{ remaining_slots }} vaga(s) disponível(is)</small></article>
+  <article class="stat-card"><span>Cotações</span><strong>{{ total_quotes }}</strong><small>Histórico compartilhado</small></article>
+  <article class="stat-card accent"><span>Seu nível</span><strong>{{ 'Acesso principal' if user.is_owner else user.role|role_label }}</strong><small>Permissões desta conta</small></article>
+</section>
+
+{% if can_manage_members %}
+<section class="panel" id="codigo-entrada">
+  <div class="panel-heading">
+    <div><span class="eyebrow">ENTRADA POR CÓDIGO</span><h2>Código para entrar na empresa</h2><p>Gere um código temporário e envie para a pessoa (ela precisa ter conta no DBMILESX). Ela entra em <strong>Empresa → Entrar em empresa</strong> ou direto pelo link do convite. O código expira {{ invite_minutes }} minuto(s) após ser gerado.</p></div>
+    <span class="team-limit-seal">{{ remaining_slots }} vagas</span>
+  </div>
+  {% if remaining_slots > 0 %}
+  <div class="form-grid cols-2">
+    <div>
+      <label>Nome da empresa<input value="{{ company.name }}" readonly></label>
+    </div>
+    <div>
+      <label>Código temporário<input id="companyInviteCode" value="Clique em gerar código" readonly></label>
+      <small id="companyInviteCountdown" class="muted">Ainda não gerado.</small>
+    </div>
+  </div>
+  <div class="form-actions">
+    <button class="primary-button" type="button" id="generateCompanyInviteCode" data-confirm-ignore="1">Gerar código de {{ invite_minutes }} min</button>
+    <button class="secondary-button" type="button" id="copyCompanyInviteCode" data-confirm-ignore="1" disabled>Copiar código</button>
+    <button class="secondary-button" type="button" id="shareCompanyInvite" data-confirm-ignore="1" disabled>📲 Convidar pelo WhatsApp</button>
+    <button class="ghost-button" type="button" id="copyCompanyInviteLink" data-confirm-ignore="1" disabled>🔗 Copiar convite</button>
+  </div>
+  <p id="companyInviteError" class="muted" hidden></p>
+  {% else %}
+  <div class="empty-state small"><h3>Sem vagas disponíveis</h3><p>Remova ou desative um acesso antigo antes de permitir a entrada de outro membro.</p></div>
+  {% endif %}
+</section>
+
+<section class="panel team-create-panel" id="adicionar-membro">
+  <div class="panel-heading">
+    <div><span class="eyebrow">ADICIONAR MEMBRO</span><h2>Criar um novo usuário da empresa</h2><p>O administrador define o e-mail, a senha inicial e o nível de acesso. É possível manter até {{ max_team_users }} usuários adicionais.</p></div>
+    <span class="team-limit-seal">{{ remaining_slots }} vagas</span>
+  </div>
+  {% if remaining_slots > 0 %}
+  <form method="post" action="/company/members/create" class="form-stack team-create-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid cols-2">
+      <label>Nome do membro<input name="name" autocomplete="name" placeholder="Ex.: Riquelme" required></label>
+      <label>E-mail de acesso<input type="email" name="email" autocomplete="email" placeholder="usuario@empresa.com" required></label>
+    </div>
+    <div class="form-grid cols-2">
+      <label>Senha inicial<input type="password" name="password" minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres" required><small>Use maiúscula, minúscula e número.</small></label>
+      <label>Nível de acesso<select name="role" required>{% for option in role_options %}<option value="{{ option.value }}">{{ option.label }} — {{ option.description }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="access-level-grid">
+      {% for option in role_options %}
+      <article><strong>{{ option.label }}</strong><p>{{ option.description }}</p></article>
+      {% endfor %}
+    </div>
+    <div class="form-actions"><button class="primary-button" type="submit"><svg class="ui-icon"><use href="#icon-plus"></use></svg> Criar usuário e adicionar à empresa</button></div>
+  </form>
+  {% else %}
+  <div class="empty-state small"><h3>Limite de usuários atingido</h3><p>Remova um acesso antigo para liberar uma vaga. As cotações já feitas continuarão com o nome do autor.</p></div>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="panel" id="equipe">
+  <div class="panel-heading"><div><span class="eyebrow">MEMBROS DA EMPRESA</span><h2>Equipe e níveis de acesso</h2><p>Cada cotação e cálculo mostra automaticamente quem realizou o trabalho.</p></div>{% if can_manage_members and remaining_slots > 0 %}<a class="secondary-button" href="#adicionar-membro">＋ Adicionar membro</a>{% endif %}</div>
+  <div class="team-member-grid">
+    {% for member in members %}
+    <article class="team-member-card {% if not member.active %}is-inactive{% endif %}">
+      <div class="team-member-main">
+        {% if member.profile and member.profile.avatar_path %}<img class="avatar avatar-image team-member-avatar" data-user-avatar-id="{{ member.id }}" data-user-name="{{ member.name }}" src="{{ avatar_url(member) }}" alt="{{ member.name }}">{% else %}<span class="avatar team-member-avatar" data-user-avatar-id="{{ member.id }}" data-user-name="{{ member.name }}">{{ member.name[:1]|upper }}</span>{% endif %}
+        <div class="team-member-copy"><strong data-user-name-id="{{ member.id }}">{{ member.name }}</strong><small>{{ member.email }}</small><div class="team-badges"><span class="badge custom">{{ 'Acesso principal' if member.is_owner else member.role|role_label }}</span><span class="badge {{ 'success' if member.active else 'muted' }}">{{ 'Ativo' if member.active else 'Bloqueado' }}</span></div></div>
+      </div>
+
+      {% if can_manage_members and not member.is_owner and member.id != user.id %}
+      <details class="member-admin-details">
+        <summary>Gerenciar acesso</summary>
+        <div class="member-admin-forms">
+          <form method="post" action="/company/members/{{ member.id }}/update" class="member-inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>Nível<select name="role">{% for option in role_options %}<option value="{{ option.value }}" {% if member.role == option.value %}selected{% endif %}>{{ option.label }}</option>{% endfor %}</select></label>
+            <label class="switch-line"><input type="checkbox" name="active" value="1" {% if member.active %}checked{% endif %}> Acesso ativo</label>
+            <button class="secondary-button small-button" type="submit">Salvar nível</button>
+          </form>
+          <form method="post" action="/company/members/{{ member.id }}/reset-password" class="member-inline-form member-password-change-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <strong class="member-form-title">Alterar senha do usuário</strong>
+            <label>Nova senha<input type="password" name="password" minlength="8" autocomplete="new-password" placeholder="Nova senha" required></label>
+            <label>Confirmar nova senha<input type="password" name="password_confirm" minlength="8" autocomplete="new-password" placeholder="Repita a nova senha" required></label>
+            <small class="muted">Ao salvar, todos os acessos antigos desse usuário serão encerrados.</small>
+            <button class="ghost-button small-button" type="submit">Salvar nova senha</button>
+          </form>
+          <form method="post" action="/company/members/{{ member.id }}/remove" onsubmit='return confirm({{ ('Remover ' ~ (member.name)|string ~ ' da empresa? A conta DBMILESX continuará ativa e as cotações antigas continuarão identificadas.')|tojson }})'>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="ghost-button small-button danger" type="submit">Remover da empresa</button>
+          </form>
+        </div>
+      </details>
+      {% elif member.is_owner %}<small class="protected-access-note">Acesso principal protegido</small>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="content-grid two-one top-gap-xl">
+  {% if can_manage_members %}
+  <article class="panel company-branding-panel" id="identidade">
+    <div class="panel-heading"><div><span class="eyebrow">IDENTIDADE DA EMPRESA</span><h2>Dados e logo</h2><p>Personalize a logo dos documentos e uma imagem de capa para o painel da empresa.</p></div><svg class="panel-icon"><use href="#icon-palette"></use></svg></div>
+    <div class="brand-edit-row">
+      <div class="brand-image-preview company-brand-preview">{% if company.logo_path %}<img src="/company/logo" alt="{{ company.name }}" onerror="this.style.display='none';this.nextElementSibling.hidden=false"><span class="dbm-company-logo-fallback" hidden>{{ company.name[:2]|upper }}</span>{% else %}<svg class="empty-icon"><use href="#icon-building"></use></svg>{% endif %}</div>
+      <form method="post" action="/company/branding" enctype="multipart/form-data" class="form-stack flex-one">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-grid cols-2"><label>Nome da empresa<input name="name" value="{{ company.name }}" required></label><label>CNPJ<input name="cnpj" value="{{ company.cnpj or '' }}"></label></div>
+        <div class="form-grid cols-2"><label>Telefone<input name="phone" value="{{ company.phone or '' }}"></label><label>E-mail<input type="email" name="email" value="{{ company.email or '' }}"></label></div>
+        <div class="dbm-company-photo-inputs">
+          <label>Logo da empresa <span class="muted">(PDFs e cotações)</span>
+            <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" data-company-image="logo">
+            <small>PNG, JPG ou WEBP. Ideal: quadrada, com fundo transparente.</small>
+          </label>
+          <label>Imagem de capa da empresa <span class="muted">(opcional)</span>
+            <input type="file" name="cover" accept="image/png,image/jpeg,image/webp" data-company-image="cover">
+            <small>Recomendado: imagem horizontal. Até 4 MB no Vercel.</small>
+          </label>
+        </div>
+        <div class="dbm-company-upload-preview" id="companyImagePreview" aria-live="polite" hidden></div>
+        <div class="form-actions"><button class="primary-button" type="submit">Salvar dados e imagens</button></div>
+      </form>
+    </div>
+    <div class="dbm-company-image-actions">
+      {% if company.logo_path %}<form method="post" action="/company/branding/remove-logo" class="top-gap"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="ghost-button danger" type="submit">Remover logo</button></form>{% endif %}
+      {% if company_cover_path %}<form method="post" action="/company/branding/remove-cover" class="top-gap"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="ghost-button danger" type="submit">Remover capa</button></form>{% endif %}
+    </div>
+    {% if company_cover_path %}<div class="dbm-company-cover-preview" style="background-image:url('/company/cover')" role="img" aria-label="Imagem de capa atual"></div>{% endif %}
+  </article>
+  {% else %}
+  <article class="panel"><div class="panel-heading"><div><span class="eyebrow">SEU ACESSO</span><h2>{{ user.role|role_label }}</h2></div></div><p class="muted">A gestão de usuários, senhas e dados da empresa é exclusiva do administrador.</p></article>
+  {% endif %}
+</section>
+<script>
+(() => {
+  document.querySelectorAll('[data-company-image]').forEach(input => {
+    input.addEventListener('change', () => {
+      const box = document.getElementById('companyImagePreview');
+      if (!box || !input.files?.length) return;
+      const file = input.files[0];
+      if (!file.type.startsWith('image/')) return;
+      const image = document.createElement('img');
+      image.alt = input.dataset.companyImage === 'cover' ? 'Prévia da capa' : 'Prévia da logo';
+      const uri = URL.createObjectURL(file);
+      image.onload = () => URL.revokeObjectURL(uri);
+      image.src = uri;
+      const label = document.createElement('strong');
+      label.textContent = input.dataset.companyImage === 'cover' ? 'Nova capa' : 'Nova logo';
+      const item = document.createElement('div');
+      item.append(label, image);
+      box.querySelector('[data-image="' + input.dataset.companyImage + '"]')?.remove();
+      item.dataset.image = input.dataset.companyImage;
+      box.append(item); box.hidden = false;
+    });
+  });
+  const generateButton = document.getElementById('generateCompanyInviteCode');
+  const copyButton = document.getElementById('copyCompanyInviteCode');
+  const codeInput = document.getElementById('companyInviteCode');
+  const countdown = document.getElementById('companyInviteCountdown');
+  const errorBox = document.getElementById('companyInviteError');
+  const shareButton = document.getElementById('shareCompanyInvite');
+  const copyLinkButton = document.getElementById('copyCompanyInviteLink');
+  if (!generateButton || !codeInput) return;
+
+  let timer = null;
+  let invite = null;
+  const setInviteButtons = (enabled) => {
+    [copyButton, shareButton, copyLinkButton].forEach((button) => { if (button) button.disabled = !enabled; });
+  };
+  const copyText = async (text, button) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const area = document.createElement('textarea');
+      area.value = text; document.body.appendChild(area); area.select();
+      document.execCommand('copy'); area.remove();
+    }
+    if (button) {
+      const old = button.textContent;
+      button.textContent = 'Copiado ✓';
+      setTimeout(() => { button.textContent = old; }, 1400);
+    }
+  };
+  const setError = (message) => {
+    if (!errorBox) return;
+    errorBox.textContent = message || '';
+    errorBox.hidden = !message;
+  };
+  const startCountdown = (expiresAt) => {
+    if (timer) clearInterval(timer);
+    const tick = () => {
+      const seconds = Math.max(0, Number(expiresAt || 0) - Math.floor(Date.now() / 1000));
+      const minutes = Math.floor(seconds / 60);
+      const rest = String(seconds % 60).padStart(2, '0');
+      if (countdown) countdown.textContent = seconds > 0 ? `Expira em ${minutes}:${rest}` : 'Código expirado. Gere um novo código.';
+      if (seconds <= 0) {
+        clearInterval(timer);
+        timer = null;
+        invite = null;
+        setInviteButtons(false);
+      }
+    };
+    tick();
+    timer = setInterval(tick, 1000);
+  };
+
+  generateButton.addEventListener('click', async () => {
+    generateButton.disabled = true;
+    setError('');
+    try {
+      const response = await fetch('/company/invite-code', {headers: {'Accept': 'application/json'}, cache: 'no-store'});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Não foi possível gerar o código.');
+      invite = data;
+      codeInput.value = data.code;
+      setInviteButtons(true);
+      startCountdown(data.expires_at);
+    } catch (error) {
+      setError(error && error.message ? error.message : 'Não foi possível gerar o código.');
+    } finally {
+      generateButton.disabled = false;
+    }
+  });
+
+  if (copyButton) {
+    copyButton.addEventListener('click', () => {
+      if (!invite) return;
+      copyText(invite.code, copyButton);
+    });
+  }
+  if (copyLinkButton) {
+    copyLinkButton.addEventListener('click', () => {
+      if (!invite) return;
+      copyText(invite.share_text, copyLinkButton);
+    });
+  }
+  if (shareButton) {
+    shareButton.addEventListener('click', async () => {
+      if (!invite) return;
+      if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+        try { await navigator.share({title: 'Convite DBMILESX', text: invite.share_text}); return; } catch (_) {}
+      }
+      window.open(invite.whatsapp_url, '_blank', 'noopener');
+    });
+  }
+  document.querySelectorAll('[data-invite-shortcut]').forEach((link) => {
+    link.addEventListener('click', () => {
+      if (!invite) setTimeout(() => generateButton.click(), 250);
+    });
+  });
+})();
+</script>
+
+{# DBMILESX_MEMBER_CHAT_BUTTONS_V1 #}
+<style>
+.company-member-chat-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-left:auto;padding:7px 10px;border-radius:10px;border:1px solid color-mix(in srgb,var(--cyan) 42%,var(--border));background:color-mix(in srgb,var(--cyan) 10%,var(--panel-2));color:var(--text);font-size:.75rem;font-weight:900;text-decoration:none;white-space:nowrap}
+.company-member-chat-button:hover{background:color-mix(in srgb,var(--cyan) 18%,var(--panel-2))}
+@media(max-width:920px){.company-member-chat-button{width:100%;margin:8px 0 0}}
+</style>
+<script type="application/json" id="dbmCompanyChatMembers">
+[
+{% for member in members %}
+  {"id":{{ member.id }},"email":{{ member.email|tojson }},"name":{{ member.name|tojson }},"contact_id":{{ (member.contact_id or '')|tojson }},"is_me":{{ 'true' if member.id == user.id else 'false' }}}{{ "," if not loop.last else "" }}
+{% endfor %}
+]
+</script>
+<script>
+(() => {
+  // CHAT_REMOVIDO_20261212: botão "Iniciar conversa" desativado.
+  return;
+  const dataNode=document.getElementById('dbmCompanyChatMembers');
+  if(!dataNode) return;
+  let members=[]; try{members=JSON.parse(dataNode.textContent||'[]')}catch(_){return}
+  for(const member of members){
+    if(member.is_me || !member.contact_id) continue;
+    const candidates=[...document.querySelectorAll('article,div,li')].filter(el=>{
+      const text=(el.textContent||'');
+      return text.includes(member.email) && text.includes(member.name);
+    });
+    if(!candidates.length) continue;
+    candidates.sort((a,b)=>a.getBoundingClientRect().width-b.getBoundingClientRect().width);
+    const card=candidates[0];
+    if(card.querySelector('.company-member-chat-button')) continue;
+    const link=document.createElement('a');
+    link.className='company-member-chat-button';
+    link.href='/company/chat?contact='+encodeURIComponent(member.contact_id);
+    link.dataset.noLoader='1';
+    link.innerHTML='💬 <span>Iniciar conversa</span>';
+    card.appendChild(link);
+  }
+})();
+</script>
+
+{% endblock %}
