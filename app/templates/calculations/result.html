@@ -278,6 +278,7 @@
       <p class="dbm-msg-note">A franquia da tarifa e as bagagens adicionais são consideradas juntas. Uma conexão não cria bagagem adicional. Sem bagagem informada, essa escolha fica oculta.</p>
     </div>
     <small>O trecho efetivamente voado no Skip é sempre mostrado, mesmo com a opção de horários desmarcada.</small>
+    <div class="dbm-pay-columns">
     <div class="dbm-pay-options" aria-label="Formas de pagamento na mensagem">
       <strong class="dbm-pay-title">Formas de pagamento na mensagem</strong>
       {% if not shared_view|default(false) %}<div class="dbm-pay-row dbm-machine-row"><span>💳 Maquininha</span><img id="dbmMessageMachineLogo" class="dbm-msg-machine-logo" alt="" hidden><select id="dbmMessageMachine" aria-label="Maquininha usada nos juros"><option value="">Mercado Pago</option></select><small id="dbmMachineStatus">Mesma tabela do “Editar lucro”.</small></div>{% endif %}
@@ -287,7 +288,22 @@
       <div class="dbm-pay-row" data-pay="cash"><button type="button" class="dbm-eye" data-eye="cash" aria-pressed="true" title="Mostrar/ocultar">👁️</button><span>À vista</span><small id="dbmPayCashPreview"></small></div>
       <div class="dbm-pay-row" data-pay="free"><button type="button" class="dbm-eye" data-eye="free" aria-pressed="false" title="Mostrar/ocultar">🙈</button><span>Cartão sem juros em até</span><input id="dbmPayFreeN" type="number" min="2" max="15" value="3"><span>x</span><small id="dbmPayFreePreview"></small></div>
       <div class="dbm-pay-row" data-pay="interest"><button type="button" class="dbm-eye" data-eye="interest" aria-pressed="false" title="Mostrar/ocultar">🙈</button><span>Cartão com juros em até</span><input id="dbmPayIntN" type="number" min="2" max="15" value="12"><span>x • total R$</span><input id="dbmPayIntTotal" type="text" inputmode="decimal" placeholder="calculado pela máquina"><small id="dbmPayIntPreview"></small></div>
+      <div id="dbmPayOptRows" class="dbm-payopt-msg-rows"></div>
+      {% if not shared_view|default(false) %}<button type="button" class="secondary-button dbm-alt-add" id="dbmAltAdd" hidden>➕ Adicionar outra opção de pagamento</button>{% endif %}
       <small>Clique no olho para mostrar ou ocultar cada opção. O total com juros é calculado pela taxa da máquina salva na cotação; você pode digitar outro valor.</small>
+    </div>
+    {% if not shared_view|default(false) %}
+    {# OUTRA_FORMA_PAGAMENTO_20261221: a mesma tabela, ao lado, para uma 2ª condição de pagamento #}
+    <div class="dbm-pay-options dbm-pay-alt" id="dbmPayAlt" aria-label="Outra forma de pagamento" hidden>
+      <div class="dbm-alt-head"><strong class="dbm-pay-title">🔁 Outra forma de pagamento</strong><button type="button" class="dbm-alt-remove" id="dbmAltRemove" data-confirm-ignore="1" title="Remover esta opção da mensagem">✕ Remover</button></div>
+      <div class="dbm-pay-row dbm-machine-row"><span>💳 Maquininha</span><select id="dbmAltMachine" aria-label="Maquininha da outra forma"><option value="">Mercado Pago</option></select><small data-alt-status>Salva na cotação.</small></div>
+      <div class="dbm-pay-row dbm-pix-message-row"><span>💠 Entrada no Pix (R$)</span><input id="dbmAltPix" type="text" inputmode="decimal" autocomplete="off" value="0,00" aria-label="Entrada em Pix da outra forma"></div>
+      <div class="dbm-pay-row is-hidden" data-pay="altcash"><button type="button" class="dbm-eye dbm-alt-eye" data-alt-eye="show_cash" aria-pressed="false" title="Mostrar/ocultar">🙈</button><span>À vista</span><small id="dbmAltCashPreview"></small></div>
+      <div class="dbm-pay-row is-hidden" data-pay="altfree"><button type="button" class="dbm-eye dbm-alt-eye" data-alt-eye="show_free" aria-pressed="false" title="Mostrar/ocultar">🙈</button><span>Cartão sem juros em até</span><input id="dbmAltFreeN" type="number" min="2" max="15" value="3"><span>x</span><small id="dbmAltFreePreview"></small></div>
+      <div class="dbm-pay-row is-hidden" data-pay="altinterest"><button type="button" class="dbm-eye dbm-alt-eye" data-alt-eye="show_interest" aria-pressed="false" title="Mostrar/ocultar">🙈</button><span>Cartão com juros em até</span><input id="dbmAltIntN" type="number" min="2" max="15" value="12"><span>x • total R$</span><input id="dbmAltIntTotal" type="text" inputmode="decimal" placeholder="calculado pela máquina"><small id="dbmAltIntPreview"></small></div>
+      <small>Aparece na mensagem depois da forma principal, como “Ou em outra condição”. Ligue o olho das opções que quiser mostrar.</small>
+    </div>
+    {% endif %}
     </div>
   </div>
   <details class="dbm-compact-installments" id="dbmCompactInstallments">
@@ -380,6 +396,9 @@ html[data-theme="light"] .quote-share-muted{color:#47677d}
 #quoteSharePanel textarea{width:100%;max-width:100%;box-sizing:border-box;margin:10px 0 16px;padding:13px;border:1px solid #315273;border-radius:12px;background:#081e32;color:#f4f9ff;resize:vertical;line-height:1.55}
 .dbm-pay-options{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--border,#315273)}
 .dbm-pay-title{font-size:.75rem;font-weight:900}
+.dbm-pay-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;align-items:start}
+.dbm-pay-options[hidden]{display:none!important}.dbm-alt-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.dbm-alt-remove{border:1px solid #c0392b;background:transparent;color:#e74c3c;border-radius:9px;padding:4px 10px;cursor:pointer;font-size:.8rem}.dbm-alt-add{justify-self:start;margin-top:4px}
+.dbm-pay-row input#dbmAltFreeN,.dbm-pay-row input#dbmAltIntN{width:60px}.dbm-pay-row input#dbmAltPix{width:115px}
 .dbm-pay-row{display:flex!important;align-items:center;gap:8px;flex-wrap:wrap;font-size:.78rem;font-weight:750}
 .dbm-pay-row input{width:90px;padding:6px 8px;border:1px solid var(--border,#315273);border-radius:8px;background:var(--panel-2,#081e32);color:var(--text,#fff)}
 .dbm-pay-row input#dbmPayFreeN,.dbm-pay-row input#dbmPayIntN{width:60px}
@@ -388,6 +407,7 @@ html[data-theme="light"] .quote-share-muted{color:#47677d}
 .dbm-pay-row.is-hidden>span,.dbm-pay-row.is-hidden>small,.dbm-pay-row.is-hidden>input{opacity:.4}
 .dbm-eye{border:1px solid var(--border,#315273);background:transparent;border-radius:8px;padding:3px 7px;cursor:pointer;font-size:.95rem;line-height:1}
 .dbm-eye[aria-pressed="true"]{background:rgba(22,161,237,.18);border-color:#16a1ed}
+.dbm-payopt-msg-rows{display:grid;gap:8px}.dbm-payopt-msg-rows input[data-po-n]{width:62px}.dbm-payopt-msg-rows select[data-po-machine]{max-width:240px}.dbm-po-desc{font-size:.78rem;opacity:.85}.dbm-payopt-msg-rows:empty{display:none}
 html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border-color:#c4d7e6}
 .quote-share-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
 .quote-share-actions button{min-height:42px}.quote-share-muted{color:#a9c2d7}
@@ -457,7 +477,7 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
  let machineTables=[{name:'Mercado Pago',rates:{1:3.29,2:2.08,3:2.75,4:3.48,5:4.15,6:5.01,7:5.82,8:6.54,9:7.19,10:7.86,11:8.48,12:9.21,13:12.89,14:13.63,15:14.26,16:15.06,17:15.75,18:16.45},fixed:{'1-6':2.75,'7-12':2.99,'13-18':2.89}}];
  const FIXED_DEFAULT={'1-6':2.75,'7-12':2.99,'13-18':2.89};
  function fixedRateFor(t,n){const bands=(t&&t.fixed&&typeof t.fixed==='object')?t.fixed:FIXED_DEFAULT;for(const [k,v] of Object.entries(bands)){const [a,b]=k.split('-').map(Number);if(n>=a&&n<=b)return Number(v)||0;}return 0;}
- function machineRate(n){const table=machineTables.find(t=>t.name===commercialMeta.machine_name)||machineTables[0];return Number(table?.rates?.[String(n)]??0)+fixedRateFor(table,n);}
+ function machineRate(n,name){const table=(name&&machineTables.find(t=>t.name===name))||machineTables.find(t=>t.name===commercialMeta.machine_name)||machineTables[0];return Number(table?.rates?.[String(n)]??0)+fixedRateFor(table,n);}
  // Compartilha a tabela vigente de parcelas com a prévia compacta.
  window.dbmFlightMaxInstallments = function(){
    const table=machineTables.find(t=>t.name===commercialMeta.machine_name)||machineTables[0];
@@ -515,7 +535,7 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    document.getElementById('dbmPayIntPreview').textContent=`${intN}x de R$ ${m(intTotal/intN)}`;
    return lines.join('\n')+'\n';
  }
- function syncEyes(){document.querySelectorAll('.dbm-eye').forEach(btn=>{const on=!!payState[btn.dataset.eye];btn.setAttribute('aria-pressed',String(on));btn.textContent=on?'👁️':'🙈';btn.closest('.dbm-pay-row').classList.toggle('is-hidden',!on);});}
+ function syncEyes(){document.querySelectorAll('.dbm-eye:not(.dbm-alt-eye)').forEach(btn=>{const on=!!payState[btn.dataset.eye];btn.setAttribute('aria-pressed',String(on));btn.textContent=on?'👁️':'🙈';btn.closest('.dbm-pay-row').classList.toggle('is-hidden',!on);});}
  const priceSwitches = document.querySelectorAll('[name="dbmMessagePriceMode"]');
  const showTimes = document.getElementById('dbmMessageShowTimes');
  const showStopsOnly = document.getElementById('dbmMessageShowStops');
@@ -787,6 +807,8 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
      payText=msgShowAll?.checked&&(payState.free||payState.interest)?fullPaymentBlock(displaySale):summary;
      const extraPay=paymentOptionClientLines();
      if(extraPay.length)payText=payText.replace(/\n*$/,'\n')+extraPay.join('\n')+'\n';
+     const altPay=altPaymentLines(displaySale);
+     if(altPay.length)payText=payText.replace(/\n*$/,'\n')+'\n🔁 *Ou em outra condição:*\n'+altPay.join('\n')+'\n';
    }
    const price=`👥 Valor total para ${people}.\n${saleKnown()?'\n'+discount+payText:''}`;
    const warning=`_⚠️ Os valores estão sujeitos a alterações a qualquer momento, sem aviso prévio, conforme a disponibilidade e atualização tarifária da companhia aérea._`;
@@ -807,28 +829,112 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
  }
  // FORMAS_PAGAMENTO_20261217: formas extras salvas em "Editar lucro".
  function paymentOptionsSaved(){return Array.isArray(commercialMeta.payment_options)?commercialMeta.payment_options.filter(o=>Number(o?.total)>0):[];}
+ // FORMAS_PAGAMENTO_MENSAGEM_20261221: as outras formas também aparecem em
+ // "Formas de pagamento na mensagem", com olho para mostrar/ocultar.
+ function renderPayOptRows(){
+   const box=document.getElementById('dbmPayOptRows'); if(!box)return;
+   const m=v=>Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+   const list=paymentOptionsSaved();
+   box.replaceChildren(...list.map((o,i)=>{
+     const key='po'+i; if(payState[key]===undefined)payState[key]=true;
+     const n=Math.max(1,Number(o.installments)||1), t=Number(o.total)||0, on=payState[key]!==false;
+     const row=document.createElement('div'); row.className='dbm-pay-row'+(on?'':' is-hidden'); row.dataset.pay=key;
+     const word=o.mode==='cash'?'À vista no Pix':(o.mode==='no_interest'?'Sem juros em':'Com juros em');
+     const desc=o.mode==='cash'?`R$ ${m(t)}`:`x de R$ ${m(t/n)} • total R$ ${m(t)}`;
+     row.innerHTML=`<button type="button" class="dbm-eye" data-eye="${key}" aria-pressed="${on}" title="Mostrar/ocultar">${on?'👁️':'🙈'}</button><span>Outra forma ${i+1} · ${word}</span>`+
+       (o.mode==='cash'?'':`<input type="number" min="1" max="24" data-po-n value="${n}" aria-label="Vezes"><span class="dbm-po-desc"></span><select data-po-machine aria-label="Maquininha desta forma"></select>`)+
+       `<small class="dbm-po-status"></small>`;
+     if(o.mode==='cash')row.querySelector('.dbm-po-status').textContent=desc; else row.querySelector('.dbm-po-desc').textContent=desc;
+     row.querySelector('button').addEventListener('click',()=>{payState[key]=!(payState[key]!==false);refreshClient();});
+     const sel=row.querySelector('[data-po-machine]');
+     if(sel){
+       const cur=String(o.machine_name||'');
+       const def=document.createElement('option');def.value='';def.textContent=`Mesma da cotação (${commercialMeta.machine_name||machineTables[0]?.name||'—'})`;sel.append(def);
+       machineTables.forEach(tb=>{const op=document.createElement('option');op.value=tb.name;op.textContent=tb.name;sel.append(op);});
+       if(cur&&!machineTables.some(tb=>tb.name===cur)){const op=document.createElement('option');op.value=cur;op.textContent=cur;sel.append(op);}
+       sel.value=cur;
+       const changed=()=>savePayOption(i,{machine_name:sel.value,installments:Math.max(1,Math.min(24,Number(row.querySelector('[data-po-n]').value)||1))},row.querySelector('.dbm-po-status'));
+       sel.addEventListener('change',changed);row.querySelector('[data-po-n]').addEventListener('change',changed);
+     }
+     return row;
+   }));
+ }
+ // Troca maquininha/vezes de uma forma direto na tela da mensagem e salva na cotação.
+ async function savePayOption(i,changes,statusEl){
+   const list=paymentOptionsSaved().map(o=>({...o}));const o=list[i];if(!o)return;
+   Object.assign(o,changes);
+   if(o.mode==='with_interest'){const rate=machineRate(o.installments,o.machine_name);if(rate>0&&rate<100)o.total=Math.round(Number(sale||0)/(1-rate/100)*100)/100;}
+   else o.total=Number(sale||o.total||0);
+   commercialMeta={...commercialMeta,payment_options:list};refreshClient();
+   const st=document.querySelectorAll('#dbmPayOptRows .dbm-po-status')[i];if(st)st.textContent='Salvando…';
+   try{
+     const r=await fetch('/calculations/option/{{ quote.id }}/payment-options',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({payment_options:list,csrf_token:{{ csrf_token|tojson }}})});
+     const j=await r.json();if(!r.ok||!j.ok)throw Error(j.message||'Não foi possível salvar.');
+     commercialMeta={...commercialMeta,payment_options:j.payment_options};
+     document.querySelectorAll('.js-profit-open[data-quote-id="{{ quote.id }}"]').forEach(btn=>{let meta={};try{meta=JSON.parse(btn.dataset.commercialMeta||'{}')||{}}catch(_){meta={}}meta.payment_options=j.payment_options;btn.dataset.commercialMeta=JSON.stringify(meta);});
+     refreshClient();const st2=document.querySelectorAll('#dbmPayOptRows .dbm-po-status')[i];if(st2)st2.textContent='Salvo na cotação ✓';
+   }catch(e){const st3=document.querySelectorAll('#dbmPayOptRows .dbm-po-status')[i];if(st3)st3.textContent=e.message||'Erro ao salvar.';}
+ }
  function paymentOptionClientLines(){
    const m=v=>Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-   return paymentOptionsSaved().map(o=>{
+   return paymentOptionsSaved().map((o,i)=>{
+     if(payState['po'+i]===false)return null;
      const n=Math.max(1,Number(o.installments)||1), t=Number(o.total)||0;
      if(o.mode==='cash')return `💠 ou à vista no Pix: R$ *${m(t)}*`;
      return `💳 ou em ${n}x de R$ ${m(t/n)}${o.mode==='no_interest'?' sem juros':interestWord()}${n>1?` (total R$ ${m(t)})`:''}`;
-   });
+   }).filter(Boolean);
  }
  function paymentOptionInternalLines(){
    const out=[];
    paymentOptionsSaved().forEach((o,i)=>{
      const n=Math.max(1,Number(o.installments)||1), t=Number(o.total)||0;
      if(o.mode==='cash'){out.push(`💠 Forma ${i+1}: à vista no Pix ${formatMoney(t)} • lucro ${formatMoney(t-Number(cost||0))}`);return;}
-     const rate=machineRate(n), fee=t*rate/100, net=t-fee, real=net-Number(cost||0);
+     const mName=String(o.machine_name||commercialMeta.machine_name||'').trim();
+     const rate=machineRate(n,o.machine_name), fee=t*rate/100, net=t-fee, real=net-Number(cost||0);
      const pct=rate.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-     out.push(`💳 Forma ${i+1}: ${n}x ${o.mode==='no_interest'?'sem juros':'com juros'} • total ${formatMoney(t)} • taxa ${pct}% = ${formatMoney(fee)} • lucro real ${formatMoney(real)}`);
+     out.push(`💳 Forma ${i+1}: ${n}x ${o.mode==='no_interest'?'sem juros':'com juros'} • total ${formatMoney(t)}${mName?` • ${mName}`:''} • taxa ${pct}% = ${formatMoney(fee)} • lucro real ${formatMoney(real)}`);
    });
+   return out;
+ }
+ // OUTRA_FORMA_PAGAMENTO_20261221 ------------------------------------------------
+ function altState(){const a=commercialMeta.payment_alt;return a&&typeof a==='object'?a:{};}
+ function altOn(){const a=altState();return a.enabled!==false&&!!(a.show_cash||a.show_free||a.show_interest);}
+ function altEnabled(){const a=altState();return a.enabled===true||(a.enabled===undefined&&!!(a.show_cash||a.show_free||a.show_interest));}
+ function altEntry(){return Math.max(0,Math.min(Number(sale||0),Number(altState().entry_amount||0)));}
+ function altInterestTotal(){
+   const a=altState(), n=Math.max(2,Math.min(15,Number(a.interest_n)||12));
+   if(Number(a.interest_total)>0)return Number(a.interest_total);
+   const rate=machineRate(n,a.machine_name||''), base=Math.max(0,Number(sale||0)-altEntry());
+   return rate>0&&rate<100?Math.round(base/(1-rate/100)*100)/100:base;
+ }
+ function altPaymentLines(displaySale){
+   if(!altOn())return [];
+   const a=altState(), m=v=>Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+   const freeN=Math.max(2,Math.min(15,Number(a.free_n)||3)), intN=Math.max(2,Math.min(15,Number(a.interest_n)||12));
+   const entry=sale>0?altEntry()*displaySale/sale:0, rest=Math.max(0,displaySale-entry), intTotal=altInterestTotal()*(sale>0?displaySale/sale:1);
+   const card=[];
+   if(a.show_free)card.push(`em até ${freeN}x de R$ ${m(rest/freeN)} sem juros`);
+   if(a.show_interest)card.push(`em até ${intN}x de R$ ${m(intTotal/intN)}${interestWord()}`);
+   const lines=[];
+   if(a.show_cash)lines.push(`💰 R$ *${m(displaySale)}* à vista`);
+   if(entry>0&&card.length){lines.push(`💠 entrada de R$ ${m(entry)} no Pix`);card.forEach((t,i)=>lines.push(`💳 ${i?'ou o':'+ o'} restante no cartão ${t}`));}
+   else card.forEach(t=>lines.push(`💳 no cartão ${t}`));
+   return lines;
+ }
+ function altInternalLines(){
+   if(!altOn())return [];
+   const a=altState(), name=a.machine_name||commercialMeta.machine_name||machineTables[0]?.name||'máquina', out=[];
+   const pct=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+   const fin=Math.max(0,Number(sale||0)-altEntry());
+   if(a.show_free){const n=Math.max(2,Math.min(15,Number(a.free_n)||3)),r=machineRate(n,a.machine_name),fee=fin*r/100;out.push(`🔁 Outra forma: ${n}x sem juros • ${name} • taxa ${pct(r)}% = ${formatMoney(fee)} • lucro real ${formatMoney(Number(sale||0)-fee-Number(cost||0))}`);}
+   if(a.show_interest){const n=Math.max(2,Math.min(15,Number(a.interest_n)||12)),t=altInterestTotal(),r=machineRate(n,a.machine_name),fee=t*r/100;out.push(`🔁 Outra forma: ${n}x com juros • ${name} • total ${formatMoney(t+altEntry())} • taxa ${pct(r)}% = ${formatMoney(fee)}`);}
+   if(altEntry()>0)out.push(`🔁 Outra forma: entrada no Pix ${formatMoney(altEntry())}`);
    return out;
  }
  // Linhas do cartão (com/sem juros) do resumo interno — usadas também na opção combinada.
  function cardInfoBlocks(){
    const out=[];
+   out.push(...altInternalLines());
    out.push(...paymentOptionInternalLines());
    // Cartão: informações somente quando a condição de venda foi definida.
    if(profitDefined && payState.interest){
@@ -1145,7 +1251,46 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
    if(!editor.dataset.edited)editor.value=template();
  });
  // Mexer nas formas de pagamento refaz a mensagem do cliente.
- const refreshClient=()=>{delete editor.dataset.edited;editor.value=template();if(!internalEditor.dataset.edited)internalEditor.value=internalTemplate();};
+ const refreshClient=()=>{renderPayOptRows();delete editor.dataset.edited;editor.value=template();if(!internalEditor.dataset.edited)internalEditor.value=internalTemplate();};
+ renderPayOptRows();
+ (function initAltPanel(){
+   const box=document.getElementById('dbmPayAlt'); if(!box)return;
+   const sel=document.getElementById('dbmAltMachine'), pix=document.getElementById('dbmAltPix'), fN=document.getElementById('dbmAltFreeN'), iN=document.getElementById('dbmAltIntN'), iT=document.getElementById('dbmAltIntTotal'), st=box.querySelector('[data-alt-status]');
+   const m=v=>Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+   function fillMachines(){const cur=altState().machine_name||'';sel.replaceChildren();const d=document.createElement('option');d.value='';d.textContent=`Mesma da cotação (${commercialMeta.machine_name||machineTables[0]?.name||'—'})`;sel.append(d);machineTables.forEach(t=>{const o=document.createElement('option');o.value=t.name;o.textContent=t.name;sel.append(o);});if(cur&&!machineTables.some(t=>t.name===cur)){const o=document.createElement('option');o.value=cur;o.textContent=cur;sel.append(o);}sel.value=cur;}
+   function paint(){
+     const a=altState();
+     box.querySelectorAll('[data-alt-eye]').forEach(b=>{const on=!!a[b.dataset.altEye];b.setAttribute('aria-pressed',String(on));b.textContent=on?'👁️':'🙈';b.closest('.dbm-pay-row').classList.toggle('is-hidden',!on);});
+     const ent=altEntry(), rest=Math.max(0,Number(sale||0)-ent), fn=Math.max(2,Math.min(15,Number(a.free_n)||3)), inN=Math.max(2,Math.min(15,Number(a.interest_n)||12));
+     document.getElementById('dbmAltCashPreview').textContent=`R$ ${m(sale)}`;
+     document.getElementById('dbmAltFreePreview').textContent=`${fn}x de R$ ${m(rest/fn)}`;
+     document.getElementById('dbmAltIntPreview').textContent=`${inN}x de R$ ${m(altInterestTotal()/inN)}`;
+   }
+   const addBtn=document.getElementById('dbmAltAdd'), rmBtn=document.getElementById('dbmAltRemove');
+   function showPanel(){const on=altEnabled();box.hidden=!on;if(addBtn)addBtn.hidden=on;}
+   function load(){const a=altState();showPanel();fillMachines();pix.value=m(a.entry_amount||0);fN.value=a.free_n||3;iN.value=a.interest_n||12;iT.value=Number(a.interest_total)>0?m(a.interest_total):'';paint();}
+   let timer=null, seq=0;
+   function save(){
+     clearTimeout(timer); st.textContent='Salvando…';
+     timer=setTimeout(async()=>{
+       const mySeq=++seq, body={...altState(),enabled:altEnabled(),interest_total_calc:altInterestTotal(),csrf_token:{{ csrf_token|tojson }}};
+       try{const r=await fetch('/calculations/option/{{ quote.id }}/payment-alt',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok||!j.ok)throw Error(j.message||'Não foi possível salvar.');if(mySeq===seq){commercialMeta={...commercialMeta,payment_alt:j.payment_alt};st.textContent='Salva na cotação ✓';}}
+       catch(e){st.textContent=e.message||'Erro ao salvar.';}
+     },450);
+   }
+   function update(changes){commercialMeta={...commercialMeta,payment_alt:{...altState(),...changes}};paint();if(!editor.dataset.edited)editor.value=template();if(!internalEditor.dataset.edited)internalEditor.value=internalTemplate();save();}
+   box.querySelectorAll('[data-alt-eye]').forEach(b=>b.addEventListener('click',()=>update({[b.dataset.altEye]:!altState()[b.dataset.altEye]})));
+   // Só aparece quando o usuário pede ("Adicionar outra opção") e some com "Remover".
+   addBtn?.addEventListener('click',()=>{const a=altState();update({enabled:true,show_interest:(a.show_cash||a.show_free||a.show_interest)?a.show_interest:true});load();box.scrollIntoView({behavior:'smooth',block:'nearest'});});
+   rmBtn?.addEventListener('click',()=>{update({enabled:false});showPanel();});
+   sel.addEventListener('change',()=>update({machine_name:sel.value,interest_total:0}));
+   pix.addEventListener('change',()=>{const v=Math.max(0,Math.min(Number(sale||0),parseBR(pix.value)));pix.value=m(v);update({entry_amount:v,interest_total:0});});
+   fN.addEventListener('change',()=>update({free_n:Math.max(2,Math.min(15,Number(fN.value)||3))}));
+   iN.addEventListener('change',()=>update({interest_n:Math.max(2,Math.min(15,Number(iN.value)||12)),interest_total:0}));
+   iT.addEventListener('change',()=>{const v=parseBR(iT.value);iT.value=v>0?m(v):'';update({interest_total:v>0?v:0});});
+   window.dbmAltPanelReload=load;
+   load();
+ })();
  // O mesmo valor de entrada fica editável aqui e no formulário de lucro.
  if(pixInput)pixInput.value=entryAmount().toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
  function markPixChanged(){
@@ -1232,8 +1377,8 @@ html[data-theme="light"] .dbm-pay-row input{background:#fff;color:#17304b;border
      if(machineStatusMsg)machineStatusMsg.textContent='Salvo na cotação ✓';
    }catch(e){if(machineStatusMsg)machineStatusMsg.textContent=e.message||'Erro ao salvar.';}
  });
- document.addEventListener('dbm:machine-tables-saved',e=>{if(Array.isArray(e.detail?.tables)&&e.detail.tables.length){machineTables=e.detail.tables;paintMachineSelect();refreshClient();}});
- fetch('/calculations/machine-fees',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{if(d&&d.ok&&Array.isArray(d.tables)&&d.tables.length){machineTables=d.tables;paintMachineSelect();refreshClient();document.dispatchEvent(new Event('dbm:machine-fees-loaded'));}}).catch(()=>{});
+ document.addEventListener('dbm:machine-tables-saved',e=>{if(Array.isArray(e.detail?.tables)&&e.detail.tables.length){machineTables=e.detail.tables;paintMachineSelect();refreshClient();window.dbmAltPanelReload?.();}});
+ fetch('/calculations/machine-fees',{credentials:'same-origin'}).then(r=>r.json()).then(d=>{if(d&&d.ok&&Array.isArray(d.tables)&&d.tables.length){machineTables=d.tables;paintMachineSelect();refreshClient();window.dbmAltPanelReload?.();document.dispatchEvent(new Event('dbm:machine-fees-loaded'));}}).catch(()=>{});
  internalEditor.addEventListener('input',()=>internalEditor.dataset.edited='1');
  editor.addEventListener('input',()=>editor.dataset.edited='1');
  document.getElementById('copyQuoteMessage').addEventListener('click',async()=>{

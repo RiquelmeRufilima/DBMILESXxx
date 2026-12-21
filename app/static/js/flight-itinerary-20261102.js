@@ -60,7 +60,7 @@
   // Custos/taxas adicionais ficam num bloco próprio, sempre aberto.
   const feeCard = document.createElement('details');
   feeCard.className = 'dbm-itinerary-fees';
-  feeCard.innerHTML = '<summary>Taxas e identificação adicionais (opcionais)</summary>';
+  feeCard.innerHTML = '<summary>Identificação adicional (opcional)</summary>';
   feeCard.append(metadataFields);
   metadataSection.append(feeCard);
   // Sempre aberto em todas as opções, para ficar visível (não recolhe).

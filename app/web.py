@@ -141,12 +141,39 @@ def payment_options(value) -> list[dict]:
         total = round(max(0.0, parse_number(item.get("total"))), 2)
         if total <= 0:
             continue
-        out.append({"mode": mode, "installments": times, "total": total})
+        machine = "" if mode == "cash" else " ".join(str(item.get("machine_name") or "").split())[:80]
+        out.append({"mode": mode, "installments": times, "total": total, "machine_name": machine})
     return out
 
 
 def _brl(value: float) -> str:
     return "R$ " + f"{float(value or 0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def payment_alt_lines(value, sale: float = 0.0) -> list[str]:
+    """OUTRA_FORMA_PAGAMENTO_20261221: a 2ª condição de pagamento (tela da mensagem)."""
+    alt = commercial_meta(value).get("payment_alt")
+    if not isinstance(alt, dict) or alt.get("enabled") is False:
+        return []
+    sale = max(0.0, parse_number(sale))
+    entry = min(sale, max(0.0, parse_number(alt.get("entry_amount"))))
+    rest = max(0.0, sale - entry)
+    cards = []
+    if alt.get("show_free"):
+        n = max(2, min(15, int(parse_number(alt.get("free_n")) or 3)))
+        cards.append(f"{n}x de {_brl(rest / n)} sem juros")
+    if alt.get("show_interest"):
+        n = max(2, min(15, int(parse_number(alt.get("interest_n")) or 12)))
+        total = parse_number(alt.get("interest_total")) or parse_number(alt.get("interest_total_calc")) or rest
+        cards.append(f"{n}x de {_brl(total / n)} com juros (total {_brl(total + entry)})")
+    lines = []
+    if alt.get("show_cash") and sale > 0:
+        lines.append(f"À vista: {_brl(sale)}")
+    if entry > 0 and cards:
+        lines.extend(f"Entrada de {_brl(entry)} no Pix + {c} no cartão" for c in cards)
+    else:
+        lines.extend(f"Cartão: {c}" for c in cards)
+    return lines
 
 
 def payment_option_lines(value) -> list[str]:
@@ -296,6 +323,7 @@ templates.env.filters["percent_br"] = percent_br
 templates.env.filters["commercial_meta"] = commercial_meta
 templates.env.filters["commercial_meta_json"] = commercial_meta_json
 templates.env.filters["payment_option_lines"] = payment_option_lines
+templates.env.filters["payment_alt_lines"] = payment_alt_lines
 templates.env.filters["entry_amount"] = entry_amount
 templates.env.filters["date_br"] = date_br
 templates.env.filters["date_time_br"] = date_time_br

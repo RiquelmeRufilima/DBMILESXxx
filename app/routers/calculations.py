@@ -5330,6 +5330,97 @@ async def save_option_machine(quote_id: int, request: Request, db: Session = Dep
     return {"ok": True, "machine_name": name}
 
 
+@router.post("/option/{quote_id}/payment-alt")
+async def save_option_payment_alt(quote_id: int, request: Request, db: Session = Depends(get_db)):
+    """OUTRA_FORMA_PAGAMENTO_20261221: 2ª condição de pagamento mostrada ao lado na
+    tela da mensagem (maquininha, entrada no Pix, à vista, sem juros e com juros)."""
+    user = current_user(request, db)
+    if user is None:
+        return JSONResponse({"ok": False, "message": "Faça login."}, status_code=401)
+    try:
+        data = await request.json()
+    except (ValueError, TypeError):
+        data = {}
+    if not isinstance(data, dict) or not validate_csrf_token(request.session, str(data.get("csrf_token") or "")):
+        return JSONResponse({"ok": False, "message": "Sessão expirada. Atualize a página."}, status_code=403)
+    quote = db.scalar(select(WebQuote).where(WebQuote.id == quote_id).options(selectinload(WebQuote.commercial)))
+    if not _quote_allowed(user, quote):
+        return JSONResponse({"ok": False, "message": "Cotação não encontrada."}, status_code=404)
+    machine = " ".join(str(data.get("machine_name") or "").split())[:80]
+    if machine and machine.casefold() not in {str(t.get("name") or "").casefold() for t in _machine_tables(user, db)}:
+        return JSONResponse({"ok": False, "message": "Maquininha não encontrada."}, status_code=400)
+
+    def _int(key: str, default: int) -> int:
+        try:
+            return max(2, min(15, int(float(data.get(key) or default))))
+        except (TypeError, ValueError):
+            return default
+
+    def _money(key: str) -> float:
+        try:
+            return round(max(0.0, float(data.get(key) or 0)), 2)
+        except (TypeError, ValueError):
+            return 0.0
+
+    alt = {
+        "enabled": bool(data.get("enabled", True)),
+        "interest_total_calc": _money("interest_total_calc"),
+        "machine_name": machine,
+        "entry_amount": _money("entry_amount"),
+        "show_cash": bool(data.get("show_cash")),
+        "show_free": bool(data.get("show_free")),
+        "free_n": _int("free_n", 3),
+        "show_interest": bool(data.get("show_interest")),
+        "interest_n": _int("interest_n", 12),
+        "interest_total": _money("interest_total"),
+    }
+    commercial = quote.commercial or QuoteCommercial(quote_id=quote.id)
+    meta = _safe_json(commercial.observations, {})
+    if not isinstance(meta, dict):
+        meta = {}
+    meta["payment_alt"] = alt
+    commercial.observations = json.dumps(meta, ensure_ascii=False)
+    db.add(commercial)
+    db.commit()
+    return {"ok": True, "payment_alt": alt}
+
+
+@router.post("/option/{quote_id}/payment-options")
+async def save_option_payment_options(quote_id: int, request: Request, db: Session = Depends(get_db)):
+    """FORMAS_PAGAMENTO_MENSAGEM_20261221: salva as "outras formas de pagamento"
+    alteradas na tela da mensagem (maquininha, vezes e total de cada uma)."""
+    from ..web import payment_options as _payment_options
+    user = current_user(request, db)
+    if user is None:
+        return JSONResponse({"ok": False, "message": "Faça login."}, status_code=401)
+    try:
+        data = await request.json()
+    except (ValueError, TypeError):
+        data = {}
+    if not validate_csrf_token(request.session, str(data.get("csrf_token") or "")):
+        return JSONResponse({"ok": False, "message": "Sessão expirada. Atualize a página."}, status_code=403)
+    quote = db.scalar(select(WebQuote).where(WebQuote.id == quote_id).options(selectinload(WebQuote.commercial)))
+    if not _quote_allowed(user, quote):
+        return JSONResponse({"ok": False, "message": "Cotação não encontrada."}, status_code=404)
+    options = _payment_options(data.get("payment_options") if isinstance(data.get("payment_options"), list) else [])
+    known = {str(t.get("name") or "").casefold() for t in _machine_tables(user, db)}
+    for opt in options:
+        if opt.get("machine_name") and opt["machine_name"].casefold() not in known:
+            return JSONResponse({"ok": False, "message": "Maquininha não encontrada."}, status_code=400)
+    commercial = quote.commercial or QuoteCommercial(quote_id=quote.id)
+    meta = _safe_json(commercial.observations, {})
+    if not isinstance(meta, dict):
+        meta = {}
+    if options:
+        meta["payment_options"] = options
+    else:
+        meta.pop("payment_options", None)
+    commercial.observations = json.dumps(meta, ensure_ascii=False)
+    db.add(commercial)
+    db.commit()
+    return {"ok": True, "payment_options": options}
+
+
 @router.post("/option/{quote_id}/entry")
 async def save_option_pix_entry(quote_id: int, request: Request, db: Session = Depends(get_db)):
     """Sincroniza a entrada Pix da mensagem com o editor de lucro e a reserva."""

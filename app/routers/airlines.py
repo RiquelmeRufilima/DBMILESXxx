@@ -615,6 +615,29 @@ async def rename_catalog_item(airline_id: int, request: Request, db: Session = D
     return RedirectResponse(f"/airlines/{airline_id}", status_code=303)
 
 
+@router.post("/{airline_id}/types/{type_id}/rename-tab")
+async def rename_calculation_tab(airline_id: int, type_id: int, request: Request, db: Session = Depends(get_db)):
+    """ABAS_POR_CATEGORIA_20261221: renomeia a aba (tipo de cálculo) de sistema/consolidadora."""
+    user = current_user(request, db)
+    if user is None:
+        return JSONResponse({"ok": False, "error": "Faça login novamente."}, status_code=401)
+    airline = db.get(Airline, airline_id)
+    calc_type = db.get(CalculationType, type_id)
+    if airline is None or calc_type is None or calc_type.airline_id != airline.id:
+        return JSONResponse({"ok": False, "error": "Aba não encontrada."}, status_code=404)
+    if not _can_manage(user, airline):
+        return JSONResponse({"ok": False, "error": "Só o administrador ou gerente da empresa pode renomear esta aba."}, status_code=403)
+    form = await request.form()
+    if not validate_csrf_token(request.session, str(form.get("csrf_token") or "")):
+        return JSONResponse({"ok": False, "error": "Sessão expirada. Atualize a página e tente novamente."}, status_code=400)
+    name = " ".join(str(form.get("name") or "").split()).strip()
+    if not 2 <= len(name) <= 120:
+        return JSONResponse({"ok": False, "error": "O nome deve ter de 2 a 120 caracteres."}, status_code=400)
+    calc_type.name = name  # slug e ID não mudam: histórico continua ligado
+    db.commit()
+    return JSONResponse({"ok": True, "name": name})
+
+
 @router.post("/{airline_id}/profile")
 async def update_airline_profile(airline_id: int, request: Request, db: Session = Depends(get_db)):
     """Persist the operation scope and partner choices for custom airlines."""

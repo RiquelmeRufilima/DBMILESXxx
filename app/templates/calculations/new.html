@@ -7,9 +7,9 @@
 <script defer src="/static/js/baggage-leg-preview-20261108.js?v=5"></script>
 <script defer src="/static/js/extra-fees-20261124.js?v=1"></script>
 <link rel="stylesheet" href="/static/css/flight-import-20261125.css?v=2">
-<script defer src="/static/js/ocr-prep-20261125.js?v=2"></script>
-<script defer src="/static/js/flight-import-parser-20261125.js?v=5"></script>
-<script defer src="/static/js/flight-import-20261125.js?v=12"></script>
+<script defer src="/static/js/ocr-prep-20261125.js?v=3"></script>
+<script defer src="/static/js/flight-import-parser-20261125.js?v=8"></script>
+<script defer src="/static/js/flight-import-20261125.js?v=14"></script>
 <link rel="stylesheet" href="/static/css/quote-new-ux.css?v=20261029">
 <link rel="stylesheet" href="/static/css/dbm-message-settings-20261103.css?v=20261103.7">
 <style>
@@ -582,8 +582,16 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
     {% set miles_types = active_types|rejectattr('legacy_key', 'in', pagante_keys)|list %}
     {% set pagante_gol = (active_types|selectattr('legacy_key', 'equalto', 'gol_desagio')|list)|length > 0 %}
     {% set is_pagante_type = selected_type and selected_type.legacy_key in pagante_keys %}
+    {# ABAS_POR_CATEGORIA_20261221: programa de milhas = Milhas + Pagante; companhia aérea
+       sem programa = só Pagante; sistema/consolidadora/operadora = só a aba com o nome dela. #}
+    {% set cat_group = (selected_airline|catalog_group) if selected_airline else 'miles' %}
+    {% set is_supplier = cat_group in ['systems', 'consolidators'] %}
+    {% set only_pagante = cat_group == 'airlines' %}
+    {% if is_supplier %}{% set is_pagante_type = false %}{% set miles_types = active_types %}{% endif %}
+    {% set pag_active = (is_pagante_type or only_pagante) and not is_supplier %}
+    {% set generic_type_names = ['cálculo padrão', 'calculo padrao', 'padrão', 'padrao', 'pagante', 'valor cheio + desconto', ''] %}
     {% set active_types = miles_types %}
-    {% if active_types|length > 1 %}
+    {% if active_types|length > 1 and not is_supplier and not only_pagante %}
     <div class="category-helper"><strong>Categoria de cálculo</strong><small>Ex.: Milhas/Pontos, Pontos + Dinheiro, Deságio ou Skip.</small></div>
     <div class="type-tabs">
       {% for type in active_types %}
@@ -741,7 +749,7 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
       <input type="hidden" name="itinerary_json" id="dbmItineraryJson" value="">
       <script type="application/json" id="dbmItineraryInitial">{{ (field_values.get('_itinerary_v1', {}) if field_values is defined else {})|tojson }}</script>
       <link rel="stylesheet" href="/static/css/flight-itinerary-20261102.css?v=20261124.1">
-      <script defer src="/static/js/flight-itinerary-20261102.js?v=20261124.1"></script>
+      <script defer src="/static/js/flight-itinerary-20261102.js?v=20261221.1"></script>
       <script type="application/json" id="partnerAirlineOptionsJson">{{ partner_airline_options|tojson }}</script>
 
       <div class="form-section soft segment-scope-panel">
@@ -816,9 +824,23 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
       </div>
 
       <div class="form-section calculation-values-section" data-standard-calculation-section>
-        <div class="section-title"><span class="step-badge">2</span><div><h3>{% if is_pagante_type %}Pagante{% else %}{{ selected_type.name }}{% endif %}</h3><p>{% if is_pagante_type %}Valor cheio da companhia menos o {{ 'deságio' if pagante_gol else 'desconto' }} (%).{% elif selected_airline.engine_type == 'legacy' %}Regra original preservada e protegida.{% else %}Fórmula: <code>{{ selected_type.formula }}</code>{% endif %}</p></div></div>
-        <input type="hidden" name="calc_mode" id="calcModeInput" value="{{ 'pagante' if is_pagante_type else 'miles' }}">
+        <div class="section-title"><span class="step-badge">2</span><div><h3>{% if pag_active %}Pagante{% elif is_supplier %}{{ selected_type.name if (selected_type.name|lower|trim) not in generic_type_names else selected_airline.name }}{% else %}{{ selected_type.name }}{% endif %}</h3><p>{% if pag_active %}Valor cheio da companhia menos o {{ 'deságio' if pagante_gol else 'desconto' }} (%).{% elif selected_airline.engine_type == 'legacy' %}Regra original preservada e protegida.{% else %}Fórmula: <code>{{ selected_type.formula }}</code>{% endif %}</p></div></div>
+        <input type="hidden" name="calc_mode" id="calcModeInput" value="{{ 'pagante' if pag_active else 'miles' }}">
         <div class="dbm-mode-tabs" role="tablist">
+          {% if is_supplier %}
+            {# Uma aba por cálculo, com o nome da consolidadora/sistema (renomeável) #}
+            {% for t in miles_types %}
+              {% set tab_label = t.name if (t.name|lower|trim) not in generic_type_names else selected_airline.name %}
+              {% if t.id == selected_type.id %}
+                <span class="dbm-mode-tab active" data-supplier-tab>🏢 <span data-tab-label>{{ tab_label }}</span>
+                  <button type="button" class="dbm-tab-rename" data-rename-tab data-airline-id="{{ selected_airline.id }}" data-type-id="{{ t.id }}" data-current="{{ tab_label }}" title="Renomear aba" aria-label="Renomear aba">✏️</button></span>
+              {% else %}
+                <a class="dbm-mode-tab" href="/calculations/new?group_id={{ group.id }}&variant_key={{ selected_variant_key }}&airline_id={{ selected_airline.id }}&type_id={{ t.id }}&calc=1{% if option_id %}&edit_id={{ option_id }}{% endif %}">🏢 {{ tab_label }}</a>
+              {% endif %}
+            {% endfor %}
+          {% elif only_pagante %}
+            <span class="dbm-mode-tab active">💵 Pagante</span>
+          {% else %}
           {% if miles_types %}
             {% if is_pagante_type %}
               <a class="dbm-mode-tab" href="/calculations/new?group_id={{ group.id }}&variant_key={{ selected_variant_key }}&airline_id={{ selected_airline.id }}&type_id={{ miles_types[0].id }}&calc=1{% if option_id %}&edit_id={{ option_id }}{% endif %}">✈️ Milhas</a>
@@ -827,29 +849,32 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
             {% endif %}
           {% endif %}
           <button type="button" class="dbm-mode-tab {% if is_pagante_type %}active{% endif %}" data-calc-mode="pagante">💵 Pagante</button>
+          {% endif %}
         </div>
-        <style>.dbm-mode-tabs{display:flex;gap:8px;margin:4px 0 14px}.dbm-mode-tab{flex:1;min-height:42px;border-radius:12px;border:1px solid var(--line,#2a3b5c);background:transparent;color:inherit;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;text-decoration:none}.dbm-mode-tab.active{background:var(--theme,#1f6feb);border-color:var(--theme,#1f6feb);color:#fff}[data-calc-pane][hidden]{display:none!important}</style>
+        <style>.dbm-mode-tabs{display:flex;gap:8px;margin:4px 0 14px}.dbm-mode-tab{flex:1;min-height:42px;border-radius:12px;border:1px solid var(--line,#2a3b5c);background:transparent;color:inherit;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;text-decoration:none}.dbm-mode-tab.active{background:var(--theme,#1f6feb);border-color:var(--theme,#1f6feb);color:#fff}.dbm-mode-tab{gap:8px;padding:0 10px}.dbm-tab-rename{border:0;background:rgba(255,255,255,.18);border-radius:8px;cursor:pointer;padding:3px 7px;font-size:.85em}[data-calc-pane][hidden]{display:none!important}</style>
         {% set pag_saved_full = (field_display_values or {}).get('valor_gol' if pagante_gol else 'valor_site', field_values.get('valor_gol' if pagante_gol else 'valor_site', '')) if is_pagante_type else '' %}
         {% set pag_saved_pct = field_values.get('desagio' if pagante_gol else 'desconto_site', '') if is_pagante_type else '' %}
-        <div class="form-grid cols-2" data-calc-pane="pagante" {% if not is_pagante_type %}hidden{% endif %}>
+        {% if not is_supplier %}
+        <div class="form-grid cols-2" data-calc-pane="pagante" {% if not pag_active %}hidden{% endif %}>
           <label>{{ 'Valor cheio da GOL (tarifa)' if pagante_gol else 'Valor cheio na companhia' }}
-            <input type="text" inputmode="decimal" data-field-type="money" name="pagante_valor_cheio" id="paganteValorCheio" value="{{ pag_saved_full if pag_saved_full not in [None, '0', '0.0'] else '' }}" placeholder="0,00" autocomplete="off" {% if not is_pagante_type %}disabled{% endif %}>
+            <input type="text" inputmode="decimal" data-field-type="money" name="pagante_valor_cheio" id="paganteValorCheio" value="{{ pag_saved_full if pag_saved_full not in [None, '0', '0.0'] else '' }}" placeholder="0,00" autocomplete="off" {% if not pag_active %}disabled{% endif %}>
             <small>Valor que a companhia cobra no site.</small>
           </label>
           <label>{{ 'Deságio (%)' if pagante_gol else 'Desconto (%)' }}
-            <input type="number" name="pagante_desconto" min="0" max="100" step="0.01" value="{{ pag_saved_pct if pag_saved_pct not in [None, ''] else '0' }}" {% if not is_pagante_type %}disabled{% endif %}>
+            <input type="number" name="pagante_desconto" min="0" max="100" step="0.01" value="{{ pag_saved_pct if pag_saved_pct not in [None, ''] else '0' }}" {% if not pag_active %}disabled{% endif %}>
             <small>O custo da opção é o valor cheio menos este percentual.</small>
           </label>
         </div>
-        <div class="form-grid cols-2" data-calc-pane="miles" {% if is_pagante_type %}hidden{% endif %}>
-        {% if not is_pagante_type %}
+        {% endif %}
+        <div class="form-grid cols-2" data-calc-pane="miles" {% if pag_active %}hidden{% endif %}>
+        {% if not pag_active %}
         {% set fields_to_render = calculation_fields or selected_type.fields %}
         {% if not fields_to_render %}
           <div class="notice-card warning span-2"><strong>Campos de cálculo não carregados.</strong><br>Abra Programas e confira se essa companhia tem pelo menos um tipo de cálculo com campos cadastrados.</div>
         {% endif %}
         {% set pd_hidden = selected_type and selected_type.legacy_key in ['azul_pontos_dinheiro', 'azulpelomundo_pontos_dinheiro'] %}
         {% for field in fields_to_render %}
-          {% if (pd_hidden and field.key == 'desconto_taxa') or field.key in ['valor_site', 'desconto_site', 'valor_gol', 'desagio'] %}
+          {% if (pd_hidden and field.key == 'desconto_taxa') or (not is_supplier and field.key in ['valor_site', 'desconto_site', 'valor_gol', 'desagio']) %}
             {# AZUL_PD_TRECHOS_20261217: o desconto de 10% continua no cálculo, escondido.
                ABA_PAGANTE_20261217: valor cheio / desconto / deságio só na aba Pagante. #}
             <input type="hidden" name="field_{{ field.key }}" value="{{ field_values.get(field.key, field.default_value or '0') if pd_hidden else (field.default_value or '0') }}">
@@ -918,6 +943,48 @@ html[data-theme="light"] .quote-base-summary .summary-grid > div:hover {
               });
             });
           });
+          // ABAS_POR_CATEGORIA_20261221: renomear a aba da consolidadora/sistema
+          document.querySelectorAll('[data-rename-tab]').forEach(function(btn){
+            btn.addEventListener('click',async function(ev){
+              ev.preventDefault();ev.stopPropagation();
+              var name=window.prompt('Nome da aba:',btn.dataset.current||'');
+              if(name===null)return; name=name.replace(/\s+/g,' ').trim();
+              if(name.length<2){alert('O nome precisa ter pelo menos 2 letras.');return;}
+              var body=new FormData();body.set('name',name);
+              body.set('csrf_token',(document.querySelector('#quoteForm [name="csrf_token"]')||{}).value||'');
+              try{
+                var r=await fetch('/airlines/'+btn.dataset.airlineId+'/types/'+btn.dataset.typeId+'/rename-tab',{method:'POST',body:body,headers:{'X-Requested-With':'XMLHttpRequest'},credentials:'same-origin'});
+                var j=await r.json().catch(function(){return {};});
+                if(!r.ok||!j.ok){alert(j.error||'Não foi possível renomear a aba.');return;}
+                btn.dataset.current=j.name;var lbl=btn.parentElement.querySelector('[data-tab-label]');if(lbl)lbl.textContent=j.name;
+                var h=btn.closest('.form-section')&&btn.closest('.form-section').querySelector('.section-title h3');if(h)h.textContent=j.name;
+              }catch(_){alert('Sem conexão. Tente de novo.');}
+            });
+          });
+        })();
+        </script>
+        {# TAXA_ADICIONAL_20261221: botão que mostra nome + valor da taxa adicional (soma no custo) #}
+        <div class="dbm-fee-toggle-wrap metadata-cost-fields" id="dbmFeeToggleWrap">
+          <button type="button" class="secondary-button" id="dbmFeeToggle" aria-expanded="false" aria-controls="dbmFeeSlot">➕ Taxa adicional (opcional)</button>
+          <span class="muted" id="dbmFeeToggleInfo"></span>
+          <div id="dbmFeeSlot" hidden></div>
+        </div>
+        <style>.dbm-fee-toggle-wrap{margin-top:14px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}.dbm-fee-toggle-wrap>#dbmFeeSlot{flex-basis:100%}#dbmFeeToggle[aria-expanded="true"]{border-color:var(--theme,#1f6feb)}</style>
+        <script>
+        (function(){
+          function setup(){
+            var fees=document.getElementById('dbmExtraFees'),slot=document.getElementById('dbmFeeSlot'),btn=document.getElementById('dbmFeeToggle'),info=document.getElementById('dbmFeeToggleInfo');
+            if(!fees||!slot||!btn)return;
+            slot.appendChild(fees);
+            function hasValue(){return Array.prototype.some.call(fees.querySelectorAll('input[name^="extra_fee_value_"]'),function(i){return String(i.value||'').trim()&&!/^0+([.,]0+)?$/.test(String(i.value).trim());});}
+            function sync(){var t=document.getElementById('dbmExtraFeeTotal');info.textContent=slot.hidden&&t&&t.textContent?('• '+t.textContent):'';}
+            function setOpen(open){slot.hidden=!open;btn.setAttribute('aria-expanded',open?'true':'false');btn.textContent=open?'➖ Esconder taxa adicional':'➕ Taxa adicional (opcional)';sync();
+              if(open){var first=fees.querySelector('input[name^="extra_fee_name_"]');if(first&&!first.value)first.focus();}}
+            btn.addEventListener('click',function(){setOpen(slot.hidden);});
+            fees.addEventListener('input',sync);
+            setOpen(hasValue());
+          }
+          if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup);else setup();
         })();
         </script>
       </div>

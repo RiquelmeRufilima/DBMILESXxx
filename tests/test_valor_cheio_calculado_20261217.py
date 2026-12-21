@@ -104,7 +104,7 @@ def test_formas_de_pagamento_no_lucro(started_app):
         qid = q.id
     page = client.get(f'/calculations/result/{qid}')
     assert 'dbmPayOptAdd' in page.text
-    opts = [{'mode': 'cash', 'installments': 1, 'total': 380}, {'mode': 'with_interest', 'installments': 10, 'total': 450.5},
+    opts = [{'mode': 'cash', 'installments': 1, 'total': 380}, {'mode': 'with_interest', 'installments': 10, 'total': 450.5, 'machine_name': 'InfinitePay'},
             {'mode': 'bogus', 'installments': 3, 'total': 1}]
     resp = client.post(f'/calculations/option/{qid}/profit', headers={'X-Requested-With': 'XMLHttpRequest'}, data={
         'csrf_token': csrf_from(page.text), 'profit_value': '100', 'profit_percent': '0', 'card_interest_mode': 'cash',
@@ -112,6 +112,7 @@ def test_formas_de_pagamento_no_lucro(started_app):
     assert resp.status_code == 200 and resp.json()['ok'], resp.text[:300]
     item = resp.json()['items'][0]
     assert [o['mode'] for o in item['payment_options']] == ['cash', 'with_interest']
+    assert item['payment_options'][1]['machine_name'] == 'InfinitePay' and item['payment_options'][0]['machine_name'] == ''
     page = client.get(f'/calculations/result/{qid}')
     assert '"payment_options"' in page.text and 'paymentOptionClientLines' in page.text
     from app.web import payment_option_lines

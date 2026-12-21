@@ -64,10 +64,19 @@
   function normalize(text) {
     return fixDigits(String(text || '')
       .replace(/\r/g, '')
+      // LEITURA_HORARIOS_20261218: OCR lê ":" como ";" e "R$" como "RS"/"R S".
+      .replace(/(^|[^\d])(\d{1,2})\s?;\s?([0-5]\d)(?!\d)/g, '$1$2:$3')
+      .replace(/(^|[^A-Za-z])R\s?[S5$]\s?(?=\d)/g, '$1R$ ')
+      // LEITURA_REAL_20261221: "211,39 BRL" (moeda depois do valor) e "27.000 M" (milhas TAP Miles&Go)
+      .replace(/(\d{1,3}(?:\.\d{3})*,\s?\d{2})\s?(BRL|EUR|USD)\b/g, function (_, v, c) { return ({ BRL: 'R$ ', EUR: '€ ', USD: 'US$ ' })[c] + v.replace(/\s/g, ''); })
+      .replace(/\b(\d{1,3}(?:\.\d{3})+)\s?(?:M|Mi|mi)\b(?![A-Za-zÀ-ú])/g, '$1 milhas')
       .replace(/[–—−]/g, '-')
       .replace(/[→➔➜►▶⟶]/g, ' > ')
       .replace(/ /g, ' ')
-      .replace(/[ \t]+/g, ' '));
+      // Espaço grande = outra coluna do print: fica marcado com 3 espaços.
+      .replace(/[ \t]{3,}/g, '\u0001')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\u0001/g, '   '));
   }
 
   function parseMoneyBR(raw) {
@@ -115,18 +124,79 @@
     return out.sort(function (a, b) { return a.index - b.index; });
   }
 
+  // LEITURA_HORARIOS_20261218: palavras que dizem o que é cada horário.
+  var DEP_WORDS = /(hor[aá]rio\s+de\s+(?:sa[ií]da|partida|ida)|sa[ií]das?|\bsai\b|partidas?|\bparte\b|decolagem|\bdecola|departures?|\bdeparts?|\bdep\b|salida|\bsale\b|leaves?|\bde\s*:?\s*$)/gi;
+  var ARR_WORDS = /(hor[aá]rio\s+de\s+chegada|chegadas?|\bchega\b|pouso|\bpousa|aterris(?:sagem|sa)|desembarque|arrivals?|\barrives?|\barr\b|llegada|\bllega)/gi;
+  var IGNORE_WORDS = /(check-?\s?in|embarque|boarding|port[ãa]o|gate|atualizad[oa]s?|atualiza[cç][ãa]o|v[áa]lid[oa]|expira|vence|prazo|hoje|agora|cancel|pagamento|apresenta[cç][ãa]o|at[ée]\s*(?:as|às)?\s*$)/gi;
+  var STATUS_BAR = /\d{1,3}\s?%|\b(?:[2345]G\+?|LTE|VoLTE|Wi-?Fi)\b|[▮▯📶🔋✱]/i;
+  function lastWord(re, s) { var m, last = null; re.lastIndex = 0; while ((m = re.exec(s))) last = { i: m.index, end: re.lastIndex }; return last; }
+  function labelOf(s) {
+    var d = lastWord(DEP_WORDS, s), a = lastWord(ARR_WORDS, s), g = lastWord(IGNORE_WORDS, s);
+    var best = null;
+    [[d, 'dep'], [a, 'arr'], [g, 'ignore']].forEach(function (x) { if (x[0] && (!best || x[0].end > best.end)) best = { end: x[0].end, role: x[1] }; });
+    return best ? best.role : null;
+  }
   function findTimes(text) {
+    var times = findTimesRaw(text);
+    // "às 8h", "8h da manhã", "9 da noite" (hora sem minutos)
+    var m, re = /(?:(?:^|[^A-Za-zÀ-ú])(?:[àa]s|from|at)\s+)(\d{1,2})\s?h(?:oras?)?(?![\d:])|(?:^|[^\d:,.])(\d{1,2})(?::([0-5]\d))?\s?h?\s+da\s+(manh[ãa]|tarde|noite|madrugada)/gi;
+    while ((m = re.exec(text))) {
+      var hh = Number(m[1] || m[2]), mm = m[3] || '00', per = (m[4] || '').toLowerCase();
+      if (hh > 23) continue;
+      if (/tarde|noite/.test(per) && hh < 12) hh += 12;
+      if (/manh|madrugada/.test(per) && hh === 12) hh = 0;
+      var at = m.index + m[0].search(/\d/);
+      var dup = times.filter(function (t) { return Math.abs(t.index - at) < 3; })[0];
+      if (dup) { if (per) dup.value = pad(hh) + ':' + dup.value.slice(3); continue; }
+      times.push({ index: at, end: re.lastIndex, value: pad(hh) + ':' + mm, plus: 0 });
+    }
+    times.sort(function (a, b) { return a.index - b.index; });
+    // Papel de cada horário: saída, chegada ou ignorar (check-in, embarque, barra do celular...)
+    times.forEach(function (t, i) {
+      var lineStart = text.lastIndexOf('\n', t.index - 1) + 1;
+      var lineEnd = text.indexOf('\n', t.index); if (lineEnd < 0) lineEnd = text.length;
+      var line = text.slice(lineStart, lineEnd);
+      var prev = i > 0 && times[i - 1].end > lineStart ? times[i - 1].end : lineStart;
+      var seg = text.slice(prev, t.index).split(/\s{3,}/).pop();   // só a coluna deste horário
+      t.role = labelOf(seg);
+      if (STATUS_BAR.test(line) && !/[A-Z]{3}\b/.test(line.replace(/\b(?:LTE|VoLTE)\b/g, ''))) t.role = 'ignore';
+      if (!t.role && !/[A-Za-zÀ-ú]{3}/.test(seg)) {
+        // Rótulo na linha de cima ("Partida" / tabela "Partida  Chegada")
+        var p = lineStart - 1; while (p > 0 && text[p - 1] === '\n') p--;
+        var pStart = text.lastIndexOf('\n', p - 1) + 1, pLine = text.slice(pStart, p);
+        // Rótulo embaixo do horário ("10:30 SSA" / "Saída · Salvador"): vale se a linha de cima
+        // não for só um rótulo ("Partida" sozinho em cima do horário).
+        var nS = text.indexOf('\n', t.index); while (nS >= 0 && text[nS + 1] === '\n') nS++;
+        var nLine = nS >= 0 ? text.slice(nS + 1, (text.indexOf('\n', nS + 1) + 1 || text.length + 1) - 1) : '';
+        var onlyLabel = function (l) { return /^\s*(?:hor[aá]rio\s+de\s+)?(sa[ií]da|partida|decolagem|chegada|pouso|desembarque|departure|arrival|salida|llegada)s?\s*:?\s*$/i.test(l); };
+        var below = nLine && !/\d{1,2}[:h]\d{2}/.test(nLine) && /^\s*(sa[ií]da|partida|chegada|pouso|desembarque|departure|arrival|salida|llegada|decolagem)\b/i.test(nLine) ? labelOf(nLine.split(/\s[-·•]\s|\s{3,}/)[0]) : null;
+        if (below && !(pLine && onlyLabel(pLine))) { t.role = below; }
+        else if (pLine && !/\d{1,2}[:h]\d{2}/.test(pLine)) {
+          var d = lastWord(DEP_WORDS, pLine), a = lastWord(ARR_WORDS, pLine);
+          var onLine = times.filter(function (x) { return x.index >= lineStart && x.index < lineEnd; });
+          if (d && a) { var order = d.i < a.i ? ['dep', 'arr'] : ['arr', 'dep']; t.role = order[Math.min(1, onLine.indexOf(t))]; }
+          else if (onLine.length === 1) t.role = labelOf(pLine);
+        }
+      }
+    });
+    return times;
+  }
+  function findTimesRaw(text) {
     var out = [], m;
     var re = /(^|[^\d:,.])([01]?\d|2[0-3])\s?([:hH.])\s?([0-5]\d)(?![\d,])(\s*(?:\+\s?(\d)|\(\s*\+\s?(\d)\s*\)))?/g;
+    var LABEL_BEFORE = /(sa[ií]da|\bsai\b|partida|decola|chegada|\bchega\b|pous[oa]|[àa]s|hor[aá]rio)\s*:?\s*$/i;
     while ((m = re.exec(text))) {
       var sep = m[3], hour = m[2];
       var after = text.slice(re.lastIndex, re.lastIndex + 5);
       var idx = m.index + m[1].length;
       if (/^\s?(min|m\b|mins)/i.test(after)) continue;          // 3h20min = duração
-      if (/[hH]/.test(sep) && hour.length < 2) continue;         // 3h20 = duração
+      var lbl = LABEL_BEFORE.test(text.slice(Math.max(0, idx - 22), idx));
+      if (/[hH]/.test(sep) && hour.length < 2 && !lbl) continue; // 3h20 = duração ("Saída 8h30" = horário)
       if (sep === '.' && /^\s?[.\/-]?\d/.test(after)) continue;   // 12.05.2027 = data
-      var ctx = text.slice(Math.max(0, idx - 12), idx).toLowerCase();
+      var ctx = text.slice(Math.max(0, idx - 16), idx).toLowerCase();
       if (/dura[cç][aã]o|tempo|total\s*$/.test(ctx) && /[hH]/.test(sep)) continue;
+      // "Duração: 07:35", "conexão 01:20": é tempo, não horário
+      if (/(dura[cç][aã]o|tempo\s+(?:de\s+voo|total|de\s+viagem|de\s+espera|de\s+conex)|conex[aã]o|espera|escala|layover)\s*(?:de|:)?\s*$/.test(ctx)) continue;
       if (/r\$\s*$/i.test(text.slice(Math.max(0, idx - 4), idx))) continue;
       var h24 = Number(hour);
       var ampm = /^\s?([ap])\.?\s?m\.?(?![a-z])/i.exec(after);
@@ -162,6 +232,9 @@
     var before = text.slice(Math.max(lineStart, index - 28), index);
     var lineEnd = text.indexOf('\n', end); if (lineEnd < 0) lineEnd = text.length;
     var after = text.slice(end, Math.min(lineEnd, end + 22));
+    // "7h45 de viagem" / "2h de espera": a palavra logo DEPOIS decide primeiro.
+    if (/^\s*(?:de\s+)?(?:dura[cç][ãa]o|voo\b|viagem|total)/i.test(after)) return 'total';
+    if (/^\s*(?:de\s+|of\s+)?(?:parada|conex|escala|espera|layover|stopover)/i.test(after)) return 'wait';
     // A palavra mais PRÓXIMA antes do tempo decide ("1 parada · Duração 7h15" = total).
     var w = -1, t = -1, m, re;
     re = new RegExp(WAIT_WORDS.source, 'gi'); while ((m = re.exec(before))) w = m.index;
@@ -170,6 +243,8 @@
     if (t >= 0) return 'total';
     // "1h30 de conexão em BSB" / "2h de espera"
     if (/^\s*(?:de\s+|of\s+)?(?:parada|conex|escala|espera|layover|stopover)/i.test(after)) return 'wait';
+    // "1h 10 min BSB" / "1h10 em Brasília": espera na conexão (só tempo curto, não horário "22h40 LIS")
+    if (/^\d\s?h|min/i.test(text.slice(index, end)) && (/^\s*(?:em\s+|in\s+|-\s*)?[A-Z]{3}\b/.test(after) || /^\s*em\s+[A-ZÀ-Ú][a-zà-ú]/.test(after))) return 'wait';
     if (/^\s*(?:de\s+)?(?:dura[cç][ãa]o|voo\b|viagem)/i.test(after)) return 'total';
     return 'unknown';
   }
@@ -178,12 +253,20 @@
     var re = /\b(\d{1,2})[ \t]?h(?:oras?|rs?)?[ \t]?(?:e[ \t])?(\d{1,2})?[ \t]?(?:min(?:utos)?|m)?\b/gi;
     while ((m = re.exec(text))) {
       var whole = m[0];
+      if (/(sa[ií]da|\bsai\b|partida|decola\w*|chegada|\bchega\b|pous[oa]|[àa]s|hor[aá]rio(?:\s+de\s+\w+)?)\s*:?\s*$/i.test(text.slice(Math.max(0, m.index - 24), m.index))) continue;
       var kind = durationKind(text, m.index, re.lastIndex);
       var hasMin = /\d\s?(min|m)\b/i.test(whole) || /h\s?$/i.test(whole) || kind !== 'unknown' || /tempo|total/i.test(text.slice(Math.max(0, m.index - 14), m.index));
       if (!hasMin && m[1].length === 2 && m[2]) continue;  // 07h15 = horário
       var h = Number(m[1]), mi = Number(m[2] || 0);
       if (h > 60 || mi > 59 || (h === 0 && mi === 0)) continue;
       out.push({ index: m.index, end: re.lastIndex, value: h + 'h' + pad(mi), minutes: h * 60 + mi, kind: kind, labeled: kind === 'total' });
+    }
+    // "Duração: 07:35", "tempo de conexão 01:20"
+    re = /(dura[cç][aã]o|tempo\s+(?:de\s+voo|total|de\s+viagem)|tempo\s+de\s+(?:espera|conex[aã]o)|conex[aã]o|espera|escala|layover)\s*(?:de|:)?\s*(\d{1,2}):([0-5]\d)(?!\d)/gi;
+    while ((m = re.exec(text))) {
+      var hh2 = Number(m[2]), mm2 = Number(m[3]); if (!hh2 && !mm2) continue;
+      var at2 = m.index + m[0].length - m[2].length - 3;
+      out.push({ index: at2, end: re.lastIndex, value: hh2 + 'h' + pad(mm2), minutes: hh2 * 60 + mm2, kind: /dura|total|voo|viagem/i.test(m[1]) ? 'total' : 'wait', labeled: true });
     }
     // Só minutos ("espera de 50 min", "conexão: 45min") — conta apenas como espera.
     re = /\b(\d{1,3})[ \t]?(?:min(?:utos)?|mins)\b/gi;
@@ -205,6 +288,8 @@
     while ((m = re.exec(text))) out.push({ index: m.index, end: re.lastIndex, value: 0 });
     re = /\b(\d)\s*(?:parada|paradas|escalas?|conex(?:[õo]es|[ãa]o)|stops?|paradas?)\b/gi;
     while ((m = re.exec(text))) out.push({ index: m.index, end: re.lastIndex, value: Number(m[1]) });
+    re = /\bcom\s+(?:parada|escala|conex[ãa]o)\b|\b(?:1|uma)\s+(?:troca\s+de\s+avi[ãa]o)\b/gi;
+    while ((m = re.exec(text))) out.push({ index: m.index, end: re.lastIndex, value: 1 });
     re = /\b(uma|duas|tr[eê]s)\s+(?:parada|paradas|escalas?|conex(?:[õo]es|[ãa]o))\b/gi;
     while ((m = re.exec(text))) out.push({ index: m.index, end: re.lastIndex, value: { uma: 1, duas: 2, tres: 3, 'três': 3 }[m[1].toLowerCase()] || 1 });
     return out.sort(function (a, b) { return a.index - b.index; });
@@ -250,10 +335,22 @@
       var near = text.slice(Math.max(lineStart, m.index - 40), Math.min(lineEnd, re.lastIndex + 30)).toLowerCase();
       var around = text.slice(prevLineStart, lineEnd).toLowerCase();
       var currency = /R\$|BRL/.test(m[1]) ? 'BRL' : (/€|EUR/.test(m[1]) ? 'EUR' : 'USD');
+      // LEITURA_HORARIOS_20261218: "taxa" só vale se estiver na MESMA coluna do valor
+      var cellsB = text.slice(Math.max(lineStart, m.index - 60), m.index).split(/\s{3,}/);
+      var cellBefore = cellsB.pop().toLowerCase();
+      // Tabela "Rótulo .......... R$ 39,90": o rótulo está na coluna da esquerda, na mesma linha.
+      if (!/[a-zà-ú]{3}/i.test(cellBefore) && cellsB.length) cellBefore = (cellsB.pop() + ' ' + cellBefore).toLowerCase();
+      var cellAfter = text.slice(re.lastIndex, Math.min(lineEnd, re.lastIndex + 30)).split(/\s{3,}/)[0].toLowerCase();
+      var TAXW = /taxa|taxas|embarque|\btax|impost|encargo|\bfees?\b|boarding/;
+      var taxWord = TAXW.test(cellBefore) || /^\s*(?:de\s+|em\s+)?(?:taxas?|tx|impostos?|encargos?|fees?|tax)\b/.test(cellAfter);
+      // LEITURA_REAL_20261221: "Taxa de Resgate" é separada das taxas; incentivo/comissão/cashback não é preço.
+      var resgate = /resgate|redemption/.test(cellBefore);
+      if (resgate) taxWord = false;
+      var ignoreMoney = /incentivo|comiss[ãa]o|cashback|economi[az]|ganhe|b[ôo]nus|cr[ée]dito|parcela\s+de|seguro|servi[çc]os/.test(cellBefore);
       out.push({
         index: m.index, end: re.lastIndex, value: parseMoneyBR(m[2]), currency: currency,
-        taxWord: /taxa|taxas|embarque|\btax|impost|fee/.test(near),
-        tax: /taxa|taxas|embarque|\btax|impost|fee/.test(near) || /(milhas|pontos|pts|miles)\s*\+\s*$/i.test(text.slice(Math.max(lineStart, m.index - 25), m.index)) || /^\s*\+/.test(text.slice(Math.max(lineStart, m.index - 3), m.index)),
+        taxWord: taxWord, resgate: resgate, ignore: ignoreMoney,
+        tax: !resgate && taxWord || /(milhas|pontos|pts|miles)\s*\+\s*$/i.test(text.slice(Math.max(lineStart, m.index - 25), m.index)) || /^\s*\+/.test(text.slice(Math.max(lineStart, m.index - 3), m.index)),
         total: /total|valor\s+final|a\s+pagar|pre[cç]o\s+final/.test(around),
         perPax: /por\s+(adulto|passageiro|pessoa)|\/\s*(adulto|pessoa|pax)/.test(near),
         line: line
@@ -273,6 +370,8 @@
       var before = text.slice(Math.max(0, idx - 12), idx).toLowerCase();
       if (/(ida|volta)\s*(e|\/|&|-)\s*$/.test(before)) continue;   // "ida e volta"
       if (/(data|dia|hor[aá]rio)\s+(de|da)\s*$/.test(before) && !/^(ida|volta)$/.test(word)) continue;
+      // "Partida 14:05" / "Departure 8:05" é o horário de saída, não o começo da ida.
+      if (/^(partida|departure)$/.test(word) && /^\s*:?\s*(?:[àa]s\s+)?\d{1,2}\s?[:h.]\s?\d{2}/i.test(text.slice(MARKER_RE.lastIndex, MARKER_RE.lastIndex + 16))) continue;
       var kind = /volta|retorno|return|inbound|regresso|vuelta/.test(word) ? 'return' : (m[3] ? 'segment' : 'outbound');
       out.push({ index: idx, kind: kind, n: m[3] ? Number(m[3]) : null, word: m[2] });
     }
@@ -430,6 +529,29 @@
       money: findMoney(text)
     };
     tokens.times = tokens.times.filter(function (t) { return !tokens.dates.some(function (d) { return t.index >= d.index && t.index < d.end; }); });
+    // Horários de check-in, embarque, barra do celular, "atualizado às"... não são do voo.
+    var flightTimes = tokens.times.filter(function (t) { return t.role !== 'ignore'; });
+    if (flightTimes.length) tokens.times = flightTimes;
+    // Código do aeroporto em minúsculas ("rec", "for") na linha de um horário: só os desta opção.
+    var timeLines = {};
+    tokens.times.forEach(function (t) { timeLines[text.lastIndexOf('\n', t.index - 1) + 1] = true; });
+    var lowRe = /\b([a-z]{3})\b/g, lm;
+    while ((lm = lowRe.exec(text))) {
+      var up = lm[1].toUpperCase(), ls0 = text.lastIndexOf('\n', lm.index - 1) + 1;
+      if (extra[up] && timeLines[ls0] && !tokens.airports.some(function (a) { return a.index === lm.index; })) tokens.airports.push({ index: lm.index, end: lowRe.lastIndex, value: up });
+    }
+    tokens.airports.sort(function (a, b) { return a.index - b.index; });
+    // Aeroporto da conexão dito com todas as letras ("conexão em CNF", "via GRU", "escala em GIG")
+    var viaRe = /(conex[ãa]o|escala|parada|via|troca\s+de\s+avi[ãa]o|stop(?:over)?|layover)\s*(?:em|:|-|in|at)?\s*(?:[A-Za-zÀ-ú .]{0,22}\()?\s*([A-Z]{3})\b/g, vm;
+    tokens.via = [];
+    while ((vm = viaRe.exec(text))) if (CODES[vm[2]] || extra[vm[2]]) tokens.via.push({ index: vm.index, end: viaRe.lastIndex, value: vm[2] });
+    // "Voo nº 4561" sem a sigla: completa com a companhia escrita no print
+    if (!tokens.flights.length) {
+      var lowerAll = text.toLowerCase();
+      var code = /\bazul\b|tudoazul/.test(lowerAll) ? 'AD' : (/\bgol\b|smiles/.test(lowerAll) ? 'G3' : (/latam/.test(lowerAll) ? 'LA' : (/\btap\b/.test(lowerAll) ? 'TP' : '')));
+      var fr = /\bvoo\s*(?:n[º°o.]?|n[úu]mero)?\s*:?\s*(\d{3,4})\b/gi, fm;
+      while ((fm = fr.exec(text))) tokens.flights.push({ index: fm.index, end: fr.lastIndex, value: code + fm[1] });
+    }
     var blocks = splitBlocks(text, segs, tokens, ctx);
     var warnings = [];
     var headerDates = tokens.dates.filter(function (d) { return d.index < blocks[0].start; });
@@ -450,8 +572,13 @@
       taxPerBlock.push(taxes.length ? taxes[0].value : null);
 
       var out = { seg: b.seg, origin: seg.origin, destination: seg.destination };
-      var dep = times[0] || null;
-      var arr = times.length > 1 ? times[times.length - 1] : null;
+      // Saída/chegada escritas no print valem mais que a posição do horário.
+      var depL = times.filter(function (t) { return t.role === 'dep'; })[0];
+      var arrL = times.filter(function (t) { return t.role === 'arr' && (!depL || t.index > depL.index); });
+      arrL = arrL.length ? arrL[arrL.length - 1] : null;
+      var dep = depL || times.filter(function (t) { return t !== arrL; })[0] || null;
+      var rest = times.filter(function (t) { return t !== dep && (!dep || t.index > dep.index); });
+      var arr = arrL || (rest.length ? rest[rest.length - 1] : null);
       // Data: a primeira data antes do 1º horário do bloco; senão a do cabeçalho; senão a do trecho.
       var date = dates.filter(function (d) { return !dep || d.index <= dep.index + 2; })[0] || dates[0] || null;
       var dateValue = date ? date.value : (headerDates[b.seg] ? headerDates[b.seg].value : (headerDates.length === 1 && bi === 0 ? headerDates[0].value : (seg.date || '')));
@@ -460,10 +587,10 @@
       if (arr) {
         out.arrival_time = arr.value;
         var plus = arr.plus;
-        var arrDate = dates.filter(function (d) { return d.index > dep.index && d.index < arr.end + 30 && d.value !== dateValue; })[0];
+        var arrDate = dates.filter(function (d) { return d.index > (dep ? dep.index : -1) && d.index < arr.end + 30 && d.value !== dateValue; })[0];
         if (arrDate) out.arrival_date = arrDate.value;
         else if (dateValue) {
-          if (!plus && arr.value < dep.value) plus = 1;
+          if (!plus && dep && arr.value < dep.value) plus = 1;
           out.arrival_date = plus ? addDays(dateValue, plus) : dateValue;
         }
       }
@@ -481,10 +608,15 @@
         var firstCode = seenCodes[0];
         if (mid.indexOf(firstCode) >= 0) { mid.splice(mid.indexOf(firstCode), 1); out.found_origin = firstCode; }
       }
+      var viaHere = within(tokens.via, b).map(function (v) { return v.value; }).filter(function (c, i, a) { return a.indexOf(c) === i && !origGrp[c] && !destGrp[c]; });
+      viaHere.forEach(function (c) { if (mid.indexOf(c) < 0) mid.push(c); });
+      if (viaHere.length) mid = viaHere.concat(mid.filter(function (c) { return viaHere.indexOf(c) < 0; }));
+      if (out.found_destination && viaHere.indexOf(out.found_destination) >= 0) { delete out.found_destination; warnings.pop(); }
       var count = null;
       var numbered = stops.filter(function (s) { return s.value > 0; });
       if (numbered.length) count = numbered[0].value;
       else if (stops.length) count = 0;
+      if (count === null && viaHere.length) count = viaHere.length;
       if (count === null && mid.length && seg.origin) count = mid.length;
       if (count === null && times.length === 2 && seg.origin) count = 0;
       if (count !== null) out.stops = count;
@@ -519,6 +651,9 @@
     if (miles !== null) result.miles = miles;
     // "18.900 pontos + R$ 320,00" e, em outra linha, "Taxas e impostos R$ 62,14":
     // o primeiro é o dinheiro (Azul Pontos + Dinheiro); a taxa é o que tem a palavra.
+    var redemption = tokens.money.filter(function (x) { return x.resgate && x.currency === 'BRL' && x.value > 0; });
+    if (redemption.length) result.redemption_fee = Math.round(redemption.reduce(function (a, x) { return a + x.value; }, 0) * 100) / 100;
+    tokens.money = tokens.money.filter(function (x) { return !x.resgate && !x.ignore; });
     var labeledTax = tokens.money.filter(function (x) { return x.taxWord && x.currency === 'BRL'; });
     if (labeledTax.length) tokens.money.forEach(function (x) { if (x.tax && !x.taxWord) { x.tax = false; x.cashPlus = true; } });
     var taxList = tokens.money.filter(function (x) { return x.tax && x.currency === 'BRL'; });
@@ -527,6 +662,7 @@
     var cash = tokens.money.filter(function (x) { return !x.tax && x.currency === 'BRL' && x.value > 0; });
     var plusCash = cash.filter(function (x) { return x.cashPlus; });
     if (plusCash.length) result.cash_with_points = plusCash.reduce(function (a, x) { return a + x.value; }, 0);
+    cash = cash.filter(function (x) { return !x.cashPlus; });
     if (cash.length) {
       var tot = cash.filter(function (x) { return x.total; });
       result.cash_price = (tot.length ? tot[tot.length - 1] : cash.reduce(function (a, b) { return b.value > a.value ? b : a; })).value;
@@ -535,7 +671,7 @@
     if (fare) result.fare_brand = fare;
     var cabin = pickCabin(text);
     if (cabin) result.cabin = cabin;
-    var pax = /(\d)\s*(adultos?|passageiros?|pessoas?)\b/i.exec(text);
+    var pax = /(\d)\s*(adultos?|passageiros?|pessoas?|viajantes?)\b/i.exec(text);
     if (pax) result.passengers = Number(pax[1]);
     return result;
   }

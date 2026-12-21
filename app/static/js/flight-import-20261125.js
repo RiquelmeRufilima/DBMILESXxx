@@ -141,6 +141,12 @@
     return 'Trecho ' + (i + 1);
   }
 
+  // LEITURA_REAL_20261221: o print traz a taxa de resgate TOTAL; o campo é por passageiro e trecho.
+  function resgatePerUnit(result) {
+    var tre = document.querySelector('#quoteForm [name="field_numero_trechos"]');
+    var div = Math.max(1, Number(result.passengers) || 1) * Math.max(1, Number(tre && tre.value) || 1);
+    return Math.round(Number(result.redemption_fee || 0) / div * 100) / 100;
+  }
   function calcField(kind) {
     // ABA_PAGANTE_20261217: na aba Pagante o leitor preenche só o valor cheio.
     var mode = document.getElementById('calcModeInput');
@@ -149,7 +155,8 @@
     function key(i) { return i.name.slice(6).toLowerCase(); }
     function label(i) { return String((i.closest('label') || {}).textContent || '').toLowerCase(); }
     if (kind === 'miles') return inputs.find(function (i) { return /^(milhas?|pontos?|avios)$/.test(key(i)); }) || inputs.find(function (i) { return /milha|ponto/.test(key(i) + ' ' + label(i)) && !/valor|taxa|pre[cç]o|milheiro|custo/.test(key(i) + ' ' + label(i)); });
-    if (kind === 'tax') return inputs.find(function (i) { return /^(taxa|taxas|taxa_embarque)$/.test(key(i)); }) || inputs.find(function (i) { return /taxa/.test(key(i) + ' ' + label(i)) && !/comiss|servi|cart/.test(key(i) + ' ' + label(i)); });
+    if (kind === 'tax') return inputs.find(function (i) { return /^(taxa|taxas|taxa_embarque)$/.test(key(i)); }) || inputs.find(function (i) { return /taxa/.test(key(i) + ' ' + label(i)) && !/comiss|servi|cart|resgate/.test(key(i) + ' ' + label(i)); });
+    if (kind === 'resgate') return inputs.find(function (i) { return /resgate/.test(key(i)); }) || null;
     // LEITURA_MELHORADA_20261217: Azul Pontos + Dinheiro (dinheiro junto com os pontos),
     // GOL Deságio (só o valor cheio da tarifa; o % é o agente que coloca) e valor cheio informativo.
     if (kind === 'cashPlus') return inputs.find(function (i) { return /^(valor_dinheiro|dinheiro)$/.test(key(i)); }) || null;
@@ -193,6 +200,7 @@
     html += '<fieldset class="dbm-fi-seg"><legend>💰 Valores e tarifa</legend><div class="dbm-fi-grid">' +
       (calcField('miles') ? row('Milhas', 'miles', result.miles != null ? intBR(result.miles) : '', 'text', ' inputmode="numeric"') : '') +
       (calcField('tax') ? row('Taxas (R$)', 'taxes', result.taxes != null ? brl(result.taxes) : '', 'text', ' inputmode="decimal"') : '') +
+      (calcField('resgate') && result.redemption_fee != null ? row('Taxa de resgate por passageiro e trecho (R$)', 'resgate', brl(resgatePerUnit(result)), 'text', ' inputmode="decimal"') : '') +
       (calcField('cashPlus') ? row('Dinheiro junto com os pontos (R$)', 'cashPlus', result.cash_with_points != null ? brl(result.cash_with_points) : '', 'text', ' inputmode="decimal"') : '') +
       (calcField('full') ? row('Valor cheio na companhia (R$) — só resumo interno', 'full', result.cash_price != null && result.miles == null && !calcField('cash') ? brl(result.cash_price) : '', 'text', ' inputmode="decimal"') : '') +
       (calcField('cash') ? row(/valor_gol|pagante_valor_cheio/.test((calcField('cash') || {}).name || '') ? 'Valor cheio na companhia (R$)' : 'Valor da passagem (R$)', 'cash', result.cash_price != null && result.miles == null ? brl(result.cash_price) : '', 'text', ' inputmode="decimal"') : '') +
@@ -282,6 +290,7 @@
     var tax = picked('taxes'); if (tax && setVal(calcField('tax'), tax)) filled++;
     var cash = picked('cash'); if (cash && setVal(calcField('cash'), cash)) filled++;
     var cashPlus = picked('cashPlus'); if (cashPlus && setVal(calcField('cashPlus'), cashPlus)) filled++;
+    var resg = picked('resgate'); if (resg && setVal(calcField('resgate'), resg)) filled++;
     var full = picked('full'); if (full && setVal(calcField('full'), full)) filled++;
     var fare = picked('fare'); if (fare && setVal(document.querySelector('select[name="fare_brand"]'), fare)) filled++;
     var cabin = picked('cabin'); if (cabin && setVal(document.querySelector('select[name="cabin_class"]'), cabin)) filled++;
@@ -305,11 +314,27 @@
     chips.innerHTML = sources.map(function (src, i) { return '<span class="dbm-fi-chip">' + (src.pdf ? '📄 ' : '🖼️ ') + esc(src.name) + '<button type="button" data-fi-remove="' + i + '" aria-label="Tirar ' + esc(src.name) + '">×</button></span>'; }).join('') +
       (sources.length ? '<button type="button" class="ghost-button tiny-button" data-fi-clear>Limpar tudo</button><small>Pode colar ou arrastar mais prints: eles entram na mesma leitura.</small>' : '');
   }
+  function missingKey(r) {
+    var s0 = (r && r.segments && r.segments[0]) || {};
+    return !s0.departure_time || !s0.arrival_time || (r.miles == null && r.cash_price == null);
+  }
+  function mergeResults(main, extra) {
+    if (!extra) return main;
+    (main.segments || []).forEach(function (seg, i) {
+      var o = (extra.segments || [])[i] || {};
+      Object.keys(o).forEach(function (k) { if (seg[k] == null || (Array.isArray(seg[k]) && !seg[k].length)) seg[k] = o[k]; });
+    });
+    ['miles', 'taxes', 'cash_price', 'cash_with_points', 'redemption_fee', 'fare_brand', 'cabin', 'passengers'].forEach(function (k) { if (main[k] == null && extra[k] != null) main[k] = extra[k]; });
+    return main;
+  }
   function reparse() {
     renderChips();
     if (!sources.length) { review.hidden = true; review.innerHTML = ''; setStatus(''); return; }
     var ctx = context();
     var result = window.DBMFlightParser.parseMany(sources.map(function (x) { return x.text; }), ctx);
+    if (sources.some(function (x) { return x.alt; }) && missingKey(result)) {
+      result = mergeResults(result, window.DBMFlightParser.parseMany(sources.map(function (x) { return x.alt || x.text; }), ctx));
+    }
     var found = result.segments.filter(function (s) { return s.departure_time || s.date; }).length + (result.miles != null ? 1 : 0) + (result.taxes != null ? 1 : 0);
     setStatus(found ? 'Pronto! Confira abaixo.' : 'Li o texto, mas não identifiquei datas/horários/valores. Veja o texto lido abaixo.', found ? 'ok' : 'warn');
     showReview(result, ctx, sources.length === 1 ? (sources[0].pdf ? 'no PDF' : 'no print') : 'em ' + sources.length + ' arquivos');
@@ -324,7 +349,17 @@
           ? await window.DBMOcrPrep.recognize(await window.DBMOcrPrep.fromBlob(file), function (c, i) { return ocr(c, i ? (label || 'Lendo o print') + ' (parte ' + (i + 1) + ')' : label); })
           : await ocr(await prepareImage(file), label));
     var name = file.name && file.name !== 'image.png' ? file.name : (isPdf ? 'PDF' : 'Print') + ' ' + (sources.length + 1);
-    return { name: name, text: text, pdf: isPdf };
+    // LEITURA_DUPLA_20261221: se a 1ª leitura não achou horário ou valor, lê de novo em
+    // "texto solto" (pega números grandes em cards e colunas) e completa o que faltou.
+    var alt = '';
+    if (!isPdf && window.DBMOcrPrep && missingKey(window.DBMFlightParser.parse(text, context()))) {
+      try {
+        await ocrWorker.setParameters({ tessedit_pageseg_mode: '11' });
+        alt = await window.DBMOcrPrep.recognize(await window.DBMOcrPrep.fromBlob(file), function (c) { return ocr(c, 'Conferindo o print'); });
+      } catch (_) { alt = ''; }
+      finally { try { await ocrWorker.setParameters({ tessedit_pageseg_mode: '4' }); } catch (_) {} }
+    }
+    return { name: name, text: text, alt: alt, pdf: isPdf };
   }
   async function handle(fileList) {
     var files = Array.prototype.filter.call(fileList && fileList.length !== undefined ? fileList : [fileList], Boolean).slice(0, 10);

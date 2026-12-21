@@ -21,7 +21,7 @@
     g.putImageData(img, 0, 0); return c;
   }
   function prepare(img) {
-    var scale = img.width > 3200 ? 3200 / img.width : Math.max(1, Math.min(2.5, 2800 / img.width));
+    var scale = img.width > 3200 ? 3200 / img.width : Math.max(1, Math.min(3, 2800 / img.width));
     var W = Math.round(img.width * scale), H = Math.round(img.height * scale);
     var c = document.createElement('canvas'); c.width = W; c.height = H;
     var g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, W, H);
