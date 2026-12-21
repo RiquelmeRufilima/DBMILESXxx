@@ -108,3 +108,32 @@ def test_outra_forma_de_pagamento_so_quando_adicionada(started_app):
     assert client.post(f'/calculations/option/{qid}/payment-alt', json=body).json()['ok']
     with SessionLocal() as db:
         assert payment_alt_lines(db.get(WebQuote, qid).commercial.observations, 400) == []
+
+
+def test_novas_companhias_logo_e_catalogo(started_app):
+    import io
+    uid, cid, gid = _base('novas-cias-20261221@example.com')
+    client = logged(started_app, 'novas-cias-20261221@example.com')
+    with SessionLocal() as db:
+        jet2 = db.scalar(select(Airline).where(Airline.slug == 'jet2'))
+        assert jet2 is not None and jet2.builtin and jet2.active and catalog_group(jet2) == 'airlines'
+        assert [ct.legacy_key for ct in jet2.calculation_types if ct.active] == ['valor_site']
+        for slug in ['tuifly', 'cityjet', 'hop', 'airberlin', 'flybe', 'germanwings', 'meridiana', 'thomascook']:
+            assert db.scalar(select(Airline).where(Airline.slug == slug)) is not None, slug
+        jet2_id = jet2.id
+        # Transavia some do banco (como pode acontecer no online) e volta pelo catálogo
+        tv = db.scalar(select(Airline).where(Airline.slug == 'transavia'))
+        tv.active = False; db.commit()
+    page = client.get('/airlines').text
+    assert 'action="/airlines/sync-catalog"' in page
+    r = client.post('/airlines/sync-catalog', data={'csrf_token': csrf_from(page)})
+    assert r.status_code == 303
+    with SessionLocal() as db:
+        assert db.scalar(select(Airline).where(Airline.slug == 'transavia')).active is True
+    # Logo de companhia padrão pode ser trocada pelo admin
+    page = client.get(f'/airlines/{jet2_id}').text
+    png = b'\x89PNG\r\n\x1a\n' + b'\x00' * 64
+    r = client.post(f'/airlines/{jet2_id}/logo', data={'csrf_token': csrf_from(page)}, files={'logo': ('jet2.png', io.BytesIO(png), 'image/png')})
+    assert r.status_code == 303
+    with SessionLocal() as db:
+        assert db.get(Airline, jet2_id).logo_path

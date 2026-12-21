@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlparse
 
 from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import AIRLINE_UPLOAD_DIR
@@ -153,6 +153,16 @@ def _can_manage(user, airline: Airline) -> bool:
     if user.company_id:
         return airline.owner_company_id == user.company_id and user.role in {"admin", "gerente"}
     return airline.owner_user_id == user.id
+
+
+def _can_edit_logo(user, airline: Airline) -> bool:
+    """NOVAS_CIAS_20261221: a logo das companhias padrão também pode ser trocada
+    pelo administrador/gerente (cadastros personalizados seguem _can_manage)."""
+    if not airline.builtin:
+        return _can_manage(user, airline)
+    if user.company_id:
+        return user.role in {"admin", "gerente"}
+    return True
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -583,6 +593,35 @@ def manage_airline(airline_id: int, request: Request, db: Session = Depends(get_
     )
 
 
+@router.post("/sync-catalog")
+async def sync_builtin_catalog(request: Request, db: Session = Depends(get_db)):
+    """NOVAS_CIAS_20261221: no site (Vercel) o catálogo padrão não é atualizado no
+    cold start. O administrador atualiza aqui: cria as companhias padrão que
+    faltam e reativa as do catálogo, sem mexer em logos e cálculos já editados."""
+    from ..services.seed import seed_builtin_airlines
+    user = current_user(request, db)
+    if user is None:
+        return RedirectResponse("/login", status_code=303)
+    form = await request.form()
+    if not validate_csrf_token(request.session, str(form.get("csrf_token") or "")):
+        flash(request, "Sessão expirada.", "error")
+        return RedirectResponse("/airlines", status_code=303)
+    if user.company_id and user.role not in {"admin", "gerente"}:
+        flash(request, "Só o administrador ou gerente pode atualizar o catálogo.", "error")
+        return RedirectResponse("/airlines", status_code=303)
+    before = db.scalar(select(func.count(Airline.id)).where(Airline.builtin.is_(True))) or 0
+    seed_builtin_airlines(db)
+    from ..services.travel_data import AIRLINE_OPTIONS
+    catalog_slugs = {str(item.get("slug") or "") for item in AIRLINE_OPTIONS}
+    for airline in db.scalars(select(Airline).where(Airline.builtin.is_(True), Airline.active.is_(False))).all():
+        if airline.slug in catalog_slugs:
+            airline.active = True
+    db.commit()
+    after = db.scalar(select(func.count(Airline.id)).where(Airline.builtin.is_(True))) or 0
+    flash(request, f"Catálogo atualizado: {max(0, after - before)} companhia(s) nova(s).", "success")
+    return RedirectResponse("/airlines", status_code=303)
+
+
 @router.post("/{airline_id}/rename")
 async def rename_catalog_item(airline_id: int, request: Request, db: Session = Depends(get_db)):
     """Renomeia apenas cadastros personalizados do próprio usuário/empresa."""
@@ -707,8 +746,8 @@ async def update_airline_logo(airline_id: int, request: Request, db: Session = D
     if user is None:
         return RedirectResponse("/login", status_code=303)
     airline = db.get(Airline, airline_id)
-    if airline is None or not _can_manage(user, airline):
-        flash(request, "Você não pode alterar essa companhia.", "error")
+    if airline is None or not _can_edit_logo(user, airline):
+        flash(request, "Só o administrador ou gerente pode trocar a logo dessa companhia.", "error")
         return RedirectResponse("/airlines", status_code=303)
 
     form = await request.form()
@@ -740,8 +779,8 @@ async def remove_airline_logo(airline_id: int, request: Request, db: Session = D
     if user is None:
         return RedirectResponse("/login", status_code=303)
     airline = db.get(Airline, airline_id)
-    if airline is None or not _can_manage(user, airline):
-        flash(request, "Você não pode alterar essa companhia.", "error")
+    if airline is None or not _can_edit_logo(user, airline):
+        flash(request, "Só o administrador ou gerente pode trocar a logo dessa companhia.", "error")
         return RedirectResponse("/airlines", status_code=303)
 
     form = await request.form()
