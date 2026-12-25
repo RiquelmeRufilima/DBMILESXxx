@@ -34,5 +34,10 @@
   ],
   "regions": [
     "gru1"
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "otimizar-dbmilesx": false
+    }
+  }
 }
