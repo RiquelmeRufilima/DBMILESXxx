@@ -37,7 +37,7 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "otimizar-dbmilesx": false
+      "otimizar-dbmilesx": true
     }
   }
 }
