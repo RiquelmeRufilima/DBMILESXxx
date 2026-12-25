@@ -80,13 +80,28 @@
     banner.hidden = false;
   }
 
+  const key = "dbm.version.3." + document.body.dataset.currentUserId + "." + document.body.dataset.companyId;
+  async function getVersion() {
+    const read = async () => {
+      try {
+        const entry = JSON.parse(localStorage.getItem(key));
+        if (entry && Date.now() - entry.time < 10000 && entry.time <= Date.now()) return entry.data;
+      } catch {}
+      const response = await fetch("/api/equipe/versao", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15000) });
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (data.ok) {
+        try { localStorage.setItem(key, JSON.stringify({time:Date.now(),data:{ok:true,v:data.v,atividade:data.atividade,minha:data.minha}})); } catch {}
+      }
+      return data;
+    };
+    return navigator.locks ? navigator.locks.request(key, read) : read();
+  }
   async function poll() {
     if (busy || document.hidden) return;
     busy = true;
     try {
-      const response = await fetch("/api/equipe/versao", { credentials: "same-origin", cache: "no-store" });
-      if (!response.ok) return;
-      const data = await response.json();
+      const data = await getVersion();
       if (!data || !data.ok) return;
       if (known === null) {
         known = data.v;
@@ -114,7 +129,18 @@
   }
 
   poll();
-  setInterval(poll, POLL_MS);
+  let next = Date.now() + POLL_MS;
+  setInterval(() => {
+    const now = Date.now();
+    const idle = now - lastInteraction;
+    if (document.hidden || now < next || idle > 300000) return;
+    next = now + (idle > 60000 ? 90000 : POLL_MS);
+    poll();
+  }, 5000);
+  function resume() {
+    if (Date.now() >= next) { next = Date.now() + POLL_MS; poll(); }
+  }
+  ["pointerdown","keydown","wheel","touchstart"].forEach(name => window.addEventListener(name, resume, {passive:true}));
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
   window.addEventListener("focus", poll);
 })();

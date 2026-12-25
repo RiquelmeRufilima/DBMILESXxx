@@ -1,7 +1,7 @@
 .venv
 .venv_antiga_*
-data
-uploads
+/data
+/uploads
 __pycache__
 *.pyc
 *.db
@@ -27,3 +27,10 @@ README*.md
 
 # Scripts de manutenção: rodam no Codespaces, não no servidor
 scripts/
+
+app/media/tutoriais/tutorial-cotacao-dbmilesx.mp4
+app/new.html
+app/templates/new.html
+/new.html
+tests
+migrations/

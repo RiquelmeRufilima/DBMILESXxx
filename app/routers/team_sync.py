@@ -9,6 +9,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import logging
+from sqlalchemy import text
 from html import escape
 
 from fastapi import APIRouter, Depends, Request
@@ -73,6 +76,14 @@ def team_data_version(request: Request, db: Session = Depends(get_db)):
     user = current_user(request, db)
     if user is None:
         return JSONResponse({"ok": False}, status_code=401, headers={"Cache-Control": "no-store"})
+    if user.company_id and os.getenv("DB_FAST_SYNC") == "1" and db.get_bind().dialect.name == "postgresql":
+        try:
+            rev = db.scalar(text("SELECT revision FROM public.dbm_versions WHERE company_id=:company"),
+                            {"company": user.company_id})
+            return JSONResponse({"ok": True, "v": f"r{rev or 0}"}, headers={"Cache-Control": "no-store"})
+        except Exception:
+            db.rollback()
+            logging.getLogger(__name__).exception("Falha na versão rápida da equipe")
     version, details = _company_fingerprint(db, user)
     author_name = None
     if details["ultimo_autor_id"] and details["ultimo_autor_id"] != user.id:

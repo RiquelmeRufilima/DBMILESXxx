@@ -1,0 +1,7 @@
+{% if pagina > 1 or mais %}
+<nav class="page-actions" aria-label="Paginação">
+{% if pagina > 1 %}<a class="secondary-button" href="?{{ request.url.remove_query_params('__load').include_query_params(pagina=pagina-1).query }}">← Anterior</a>{% endif %}
+<span>Página {{ pagina }}{% if total_flights is undefined %} · Quantidades e valores desta página{% endif %}</span>
+{% if mais %}<a class="secondary-button" href="?{{ request.url.remove_query_params('__load').include_query_params(pagina=pagina+1).query }}">Próxima →</a>{% endif %}
+</nav>
+{% endif %}
