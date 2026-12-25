@@ -18,9 +18,6 @@
   },
   "routes": [
     {
-      "handle": "filesystem"
-    },
-    {
       "src": "/(?<path>.*)",
       "dest": "/api",
       "transforms": [
@@ -34,10 +31,5 @@
   ],
   "regions": [
     "gru1"
-  ],
-  "git": {
-    "deploymentEnabled": {
-      "otimizar-dbmilesx": true
-    }
-  }
+  ]
 }

@@ -1,0 +1,4 @@
+Componentes de terceiros usados pelo leitor de print/PDF de voo (funcionam offline):
+- tesseract.js 5 e tesseract.js-core 5 (OCR) — Apache License 2.0 — https://github.com/naptha/tesseract.js
+- Dados de idioma por/eng (tessdata_best int) — Apache License 2.0 — https://github.com/tesseract-ocr/tessdata_best
+- pdf.js 4.10 (Mozilla) — Apache License 2.0 — https://github.com/mozilla/pdf.js
