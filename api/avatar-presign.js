@@ -51,6 +51,7 @@ async function makePresigned(payload) {
   return presignUrl(signedToken, {
     pathname: payload.pathname,
     operation: payload.op,
+    access: 'private',
     validUntil,
     ...(payload.op === 'get' ? { useCache: false } : {}),
   });

@@ -54,12 +54,13 @@
 </form>
 
 <div class="voos-legend">
-  <span class="voos-count">{{ flight_items|length }} voo(s)</span>
+  <span class="voos-count">{{ total_flights }} voo(s)</span>
   <span class="legend-chip t-realizado">Voos realizados</span>
   <span class="legend-chip t-proximo">Voos próximos</span>
   <span class="legend-chip t-distante">Voos distantes</span>
 </div>
 
+{% include "partials/pagina.html" %}
 {% if flight_days %}
 <div class="voos-agenda">
   {% for day in flight_days %}

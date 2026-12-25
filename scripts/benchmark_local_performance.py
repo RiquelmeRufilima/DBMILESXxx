@@ -25,8 +25,8 @@ def main():
     parser.add_argument("--rows", type=int, default=200)
     parser.add_argument("--runs", type=int, default=5)
     args = parser.parse_args()
-    if not (1 <= args.rows <= 800) or not (1 <= args.runs <= 25):
-        parser.error("--rows deve estar entre 1 e 800; --runs entre 1 e 25")
+    if not (1 <= args.rows <= 5000) or not (1 <= args.runs <= 25):
+        parser.error("--rows deve estar entre 1 e 5000; --runs entre 1 e 25")
 
     # Força SQLite temporário antes dos imports: nunca usar Neon de verdade.
     with tempfile.TemporaryDirectory(prefix="dbm-perf-benchmark-") as folder:
@@ -87,13 +87,31 @@ def main():
                     response = cotacoes(req(flag), db=db)
                     times[key].append((perf_counter()-start)*1000)
                     if flag:
-                        assert sum(response.context["counts"].values()) == args.rows
+                        assert sum(response.context["counts"].values()) == min(30,args.rows)
                     else:
                         assert response.context["board_deferred"] and not sum(response.context["counts"].values())
             assert accepted_queries["shell"] == 0
+            event.remove(engine, "before_cursor_execute", record)
+            ids = []
+            for page in range(1, (args.rows+29)//30+1):
+                r = req(True)
+                r.scope["query_string"] += f"&pagina={page}".encode()
+                ctx = cotacoes(r, db=db).context
+                ids.extend(c["group"].id for lane in ctx["grouped"].values() for c in lane)
+                assert ctx["mais"] == (page*30 < args.rows)
+            assert len(set(ids)) == len(ids) == args.rows
+            r = req(True)
+            r.scope["query_string"] += b"&q=0000"
+            assert sum(cotacoes(r,db=db).context["counts"].values()) == 1
+            from app.routers.cadastros import voos
+            from sqlalchemy import update
+            db.execute(update(AcceptedQuote).values(extra_json='{"flights":[{"departure_date":"2030-01-01","origin":"FOR","destination":"GRU"}]}'))
+            db.commit()
+            agenda = voos(req(), db=db).context
+            assert agenda["total_flights"] == args.rows and len(agenda["flight_items"]) == min(args.rows,50)
             print(f"Banco temporário | {args.rows} cotações fictícias | {args.runs} repetições")
             print(f"Abertura do quadro (esqueleto): mediana {statistics.median(times['shell']):.1f} ms, consultas de cotações {accepted_queries['shell']}")
-            print(f"Quadro completo (dados):         mediana {statistics.median(times['full']):.1f} ms, consultas de cotações {accepted_queries['full']}")
+            print(f"Primeira página (dados):         mediana {statistics.median(times['full']):.1f} ms, consultas de cotações {accepted_queries['full']}")
             print("Esses números NÃO incluem internet, navegador, Neon ou inicialização a frio da Vercel.")
 
 

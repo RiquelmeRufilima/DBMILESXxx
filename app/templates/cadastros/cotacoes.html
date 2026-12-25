@@ -134,6 +134,7 @@ html[data-theme="light"] .quotes-board-page .quote-kanban-card :is(.quote-card-r
   <noscript><p>Ative o JavaScript ou <a href="?__load=1">abra a versão completa do quadro</a>.</p></noscript>
   {% endif %}
   <div class="kanban-scrollbar-top" data-kanban-scroll-top aria-label="Barra horizontal superior do quadro de cotações"><div class="kanban-scrollbar-top-inner"></div></div>
+  <div id="boardPages">{% if not board_deferred %}{% include "partials/pagina.html" %}{% endif %}</div>
   <div class="kanban-board" data-csrf="{{ csrf_token }}" data-kanban-scroll-board>
     {% for key,label,color in statuses %}
       <section class="kanban-column" data-status="{{ key }}" style="--status-color: {{ color }}">
@@ -340,6 +341,7 @@ html[data-theme="light"] .quotes-board-page .quote-kanban-card :is(.quote-card-r
       const html = await response.text();
       const parsed = new DOMParser().parseFromString(html,'text/html');
       const loadedBoard = parsed.querySelector('[data-kanban-scroll-board]');
+      document.getElementById("boardPages").replaceChildren(...parsed.getElementById("boardPages").childNodes);
       if (!loadedBoard) throw new Error('Quadro inválido.');
       const columns = [...board.querySelectorAll('.kanban-column')];
       let loaded = 0;
