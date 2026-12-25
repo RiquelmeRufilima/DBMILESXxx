@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import delete as sa_delete
 from sqlalchemy import desc, func, select
-from sqlalchemy.orm import Session, selectinload, load_only
+from sqlalchemy.orm import Session, selectinload
 
 from ..config import UPLOAD_DIR
 from ..database import get_db
@@ -972,7 +972,7 @@ def _sync_flight_registry(db: Session, user, item: AcceptedQuote, data: dict[str
 
 
 def _people_choices(db: Session, user) -> list[Person]:
-    return db.scalars(select(Person).options(load_only(Person.name, Person.email, Person.cpf_cnpj, Person.person_type)).where(_person_filter(user), Person.active.is_(True), Person.person_type == "fornecedor").order_by(Person.name).limit(1000)).all()
+    return db.scalars(select(Person).where(_person_filter(user), Person.active.is_(True)).order_by(Person.name).limit(1000)).all()
 
 
 def _registered_person(
@@ -1157,13 +1157,6 @@ def cotacoes(request: Request, db: Session = Depends(get_db)):
     if date_to:
         query = query.where(AcceptedQuote.selected_at < datetime.combine(date_to + timedelta(days=1), time.min))
 
-    page = max(1, _parse_int(qp.get("pagina")) or 1)
-    size = 30
-    query = query.order_by(desc(AcceptedQuote.updated_at), desc(AcceptedQuote.selected_at), desc(AcceptedQuote.group_id))
-    # Pesquisa em JSON legado em lotes, até completar a página e detectar a próxima.
-    searching = bool(q or client_filter)
-    if not searching:
-        query = query.offset((min(page, 1000000)-1)*size).limit(size+1)
     rows = db.scalars(
         query.options(
             selectinload(AcceptedQuote.group).selectinload(QuoteGroup.trip),
@@ -1174,10 +1167,9 @@ def cotacoes(request: Request, db: Session = Depends(get_db)):
             selectinload(AcceptedQuote.quote).selectinload(WebQuote.commercial),
             selectinload(AcceptedQuote.user).selectinload(WebUser.profile),
         )
-        .execution_options(yield_per=100 if searching else 31)
-    )
-    skipped = 0
-    more = False
+        .order_by(desc(AcceptedQuote.updated_at), desc(AcceptedQuote.selected_at))
+        .limit(800)
+    ).all()
 
     cards = []
     totals = {key: 0.0 for key, _label, _color in board_statuses}
@@ -1207,12 +1199,6 @@ def cotacoes(request: Request, db: Session = Depends(get_db)):
             continue
         if date_to and created > date_to:
             continue
-        if searching and skipped < (page-1)*size:
-            skipped += 1
-            continue
-        if len(cards) == size:
-            more = True
-            break
         cards.append({"item": item, "accepted": True, "group": group, "data": data, "status": status, "client": client, "title": title, "code": code, "total": total, "maker": group.user, "assigned": group.assigned_user, "accepted_by": item.user})
         totals[status] += total
         counts[status] += 1
@@ -1225,8 +1211,7 @@ def cotacoes(request: Request, db: Session = Depends(get_db)):
     for card in cards:
         grouped[card["status"]].append(card)
 
-    rows.close()
-    people = []
+    people = _people_choices(db, user)
     return templates.TemplateResponse(
         request,
         "cadastros/cotacoes.html",
@@ -1240,7 +1225,7 @@ def cotacoes(request: Request, db: Session = Depends(get_db)):
             people=people,
             users=_users_for_filters(db, user),
             filters=filters,
-            board_deferred=False, pagina=page, mais=more,
+            board_deferred=False,
         ),
     )
 
@@ -2688,15 +2673,34 @@ def voos(request: Request, db: Session = Depends(get_db)):
     date_from = _parse_date(qp.get("from"))
     date_to = _parse_date(qp.get("to"))
 
-    query = select(AcceptedQuote).where(_accepted_filter(user))
-    if user_filter:
-        query = query.where(AcceptedQuote.user_id == user_filter)
-    accepted_rows = db.scalars(query.options(
-        selectinload(AcceptedQuote.group).selectinload(QuoteGroup.trip),
-        selectinload(AcceptedQuote.group).selectinload(QuoteGroup.user),
-        selectinload(AcceptedQuote.quote).load_only(WebQuote.id, WebQuote.airline_id).selectinload(WebQuote.airline),
-        selectinload(AcceptedQuote.user),
-    ).execution_options(yield_per=200))
+    accepted_rows = db.scalars(
+        select(AcceptedQuote)
+        .where(_accepted_filter(user))
+        .options(
+            selectinload(AcceptedQuote.group).selectinload(QuoteGroup.trip),
+            selectinload(AcceptedQuote.group).selectinload(QuoteGroup.user).selectinload(WebUser.profile),
+            selectinload(AcceptedQuote.group).selectinload(QuoteGroup.assigned_user).selectinload(WebUser.profile),
+            selectinload(AcceptedQuote.quote).selectinload(WebQuote.airline),
+            selectinload(AcceptedQuote.user).selectinload(WebUser.profile),
+        )
+        .order_by(desc(AcceptedQuote.updated_at), desc(AcceptedQuote.selected_at))
+        .limit(1200)
+    ).all()
+
+    # O registro operacional é somente um complemento para a cotação aceita.
+    # Um FlightRegistry sem AcceptedQuote correspondente NÃO aparece na agenda.
+    registry_rows = db.scalars(
+        select(FlightRegistry)
+        .where(_flight_filter(user))
+        .options(
+            selectinload(FlightRegistry.group).selectinload(QuoteGroup.trip),
+            selectinload(FlightRegistry.quote).selectinload(WebQuote.airline),
+            selectinload(FlightRegistry.user).selectinload(WebUser.profile),
+        )
+        .order_by(desc(FlightRegistry.selected_at))
+        .limit(1200)
+    ).all()
+    registry_by_group = {row.group_id: row for row in registry_rows}
 
     flight_items: list[dict[str, Any]] = []
 
@@ -2791,18 +2795,12 @@ def voos(request: Request, db: Session = Depends(get_db)):
             },
         })
 
-    def with_registry():
-        for batch in accepted_rows.partitions(200):
-            by_group = {r.group_id: r for r in db.scalars(select(FlightRegistry).where(
-                _flight_filter(user), FlightRegistry.group_id.in_([a.group_id for a in batch])
-            ).order_by(FlightRegistry.selected_at))}
-            for a in batch:
-                yield a, by_group.get(a.group_id)
-
-    for accepted, registry in with_registry():
+    for accepted in accepted_rows:
         group = accepted.group
         if not _group_allowed(user, group):
             continue
+
+        registry = registry_by_group.get(group.id)
         all_accepted_flights = _safe_flight_list(_payload(accepted).get("flights"))
         if any("selected_schedule" in fl for fl in all_accepted_flights):
             accepted_pairs = [(idx, fl) for idx, fl in enumerate(all_accepted_flights) if bool(fl.get("selected_schedule"))]
@@ -2899,9 +2897,6 @@ def voos(request: Request, db: Session = Depends(get_db)):
     if timeline_filter in {"realizado", "proximo", "distante"}:
         flight_items = [item for item in flight_items if item["timeline"] == timeline_filter]
 
-    total_flights = len(flight_items)
-    page = min(max(1, _parse_int(qp.get("pagina")) or 1), max(1,(total_flights+49)//50))
-    flight_items = flight_items[(page-1)*50:page*50]
     # Agrupa por data de embarque (como na agenda do Iddas).
     flight_days: list[dict[str, Any]] = []
     for item in flight_items:
@@ -2917,7 +2912,7 @@ def voos(request: Request, db: Session = Depends(get_db)):
             request,
             user=user,
             flight_items=flight_items,
-            flight_days=flight_days, total_flights=total_flights, pagina=page, mais=page*50<total_flights,
+            flight_days=flight_days,
             airport_map=BR_AIRPORTS,
             users=_users_for_filters(db, user),
             all_tags=all_flight_tags,

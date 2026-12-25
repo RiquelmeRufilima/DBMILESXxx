@@ -4910,21 +4910,46 @@ def history(
     total_pages = max(1, (total_items + page_size - 1) // page_size)
     page = min(page, total_pages)
     offset = (page - 1) * page_size
-    from sqlalchemy import literal, union_all
+    fetch_limit = max(page_size, page * page_size)
+
     created_sort = sort.startswith("created")
     newest_first = sort.endswith("desc")
-    merged = union_all(
-        select((QuoteGroup.created_at if created_sort else QuoteGroup.updated_at).label("stamp"),
-               QuoteGroup.id.label("rid"), literal("group").label("source"))
-        .where(*group_conditions),
-        select(WebQuote.created_at if created_sort else legacy_modified_expr,
-               WebQuote.id, literal("legacy")).select_from(WebQuote)
+
+    group_sort_expr = QuoteGroup.created_at if created_sort else QuoteGroup.updated_at
+    group_order = desc(group_sort_expr) if newest_first else group_sort_expr.asc()
+    group_rows = db.execute(
+        select(QuoteGroup.id, QuoteGroup.created_at, QuoteGroup.updated_at)
+        .where(*group_conditions)
+        .order_by(group_order, desc(QuoteGroup.id) if newest_first else QuoteGroup.id.asc())
+        .limit(fetch_limit)
+    ).all()
+
+    legacy_sort_expr = WebQuote.created_at if created_sort else legacy_modified_expr
+    legacy_order = desc(legacy_sort_expr) if newest_first else legacy_sort_expr.asc()
+    legacy_rows = db.execute(
+        select(
+            WebQuote.id,
+            WebQuote.created_at,
+            legacy_modified_expr.label("modified_at"),
+        )
+        .select_from(WebQuote)
         .outerjoin(QuoteCommercial, QuoteCommercial.quote_id == WebQuote.id)
         .where(*legacy_conditions)
-    ).subquery()
-    order = [c.desc() if newest_first else c.asc() for c in (merged.c.stamp, merged.c.rid)]
-    page_entries = db.execute(select(merged.c.stamp, merged.c.rid, merged.c.source, merged.c.rid)
-        .order_by(*order, merged.c.source).offset(offset).limit(page_size)).all()
+        .order_by(legacy_order, desc(WebQuote.id) if newest_first else WebQuote.id.asc())
+        .limit(fetch_limit)
+    ).all()
+
+    minimum_date = datetime.min
+    timeline: list[tuple[datetime, int, str, int]] = []
+    for row in group_rows:
+        sort_at = (row.created_at if created_sort else row.updated_at) or row.created_at or minimum_date
+        timeline.append((sort_at, int(row.id or 0), "group", int(row.id)))
+    for row in legacy_rows:
+        sort_at = (row.created_at if created_sort else row.modified_at) or row.created_at or minimum_date
+        timeline.append((sort_at, int(row.id or 0), "legacy", int(row.id)))
+
+    timeline.sort(key=lambda item: (item[0], item[1]), reverse=newest_first)
+    page_entries = timeline[offset:offset + page_size]
 
     selected_group_ids = [item[3] for item in page_entries if item[2] == "group"]
     selected_legacy_ids = [item[3] for item in page_entries if item[2] == "legacy"]

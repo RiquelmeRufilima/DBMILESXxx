@@ -5,7 +5,7 @@ menores que o limite de resposta das Vercel Functions.
 """
 from __future__ import annotations
 
-import json, os, time, hmac, base64, hashlib
+import json
 import re
 from pathlib import Path
 from typing import Iterator
@@ -227,13 +227,6 @@ def tutorial_video_by_slug(slug: str, request: Request, db: Session = Depends(ge
     if user is None:
         return JSONResponse({"detail": "Faça login para assistir ao tutorial."}, status_code=401)
     video = VIDEO_FILES.get(slug)
-    if video is not None and os.getenv("DB_VIDEO_BLOB") == "1":
-        from ..config import SECRET_KEY
-        payload = json.dumps({"slug": slug, "exp": int(time.time())+90}).encode()
-        body = base64.urlsafe_b64encode(payload).decode().rstrip("=")
-        sig = hmac.new(SECRET_KEY.encode(), ("tutorial."+body).encode(), hashlib.sha256).hexdigest()
-        return RedirectResponse(f"/api/tutorial-link?token={body}.{sig}", status_code=307,
-                                headers={"Cache-Control": "private, no-store"})
     if video is None or not video.is_file():
         return JSONResponse({"detail": "Vídeo indisponível."}, status_code=404)
     size = video.stat().st_size

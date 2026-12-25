@@ -236,7 +236,7 @@ def _blob_avatar_response(blob_url: str) -> Response:
         content=content,
         media_type=content_type if content_type in _ALLOWED_AVATAR_TYPES else "image/jpeg",
         headers={
-            "Cache-Control": "private, max-age=120, must-revalidate",
+            "Cache-Control": "private, max-age=15, must-revalidate",
             "X-Content-Type-Options": "nosniff",
         },
     )

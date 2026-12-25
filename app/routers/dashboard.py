@@ -41,7 +41,8 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
 
     quote_filter = WebQuote.company_id == user.company_id if user.company_id else WebQuote.user_id == user.id
     try:
-        total_quotes, total_value = db.execute(select(func.count(WebQuote.id), func.coalesce(func.sum(WebQuote.total), 0)).where(quote_filter)).one()
+        total_quotes = db.scalar(select(func.count(WebQuote.id)).where(quote_filter)) or 0
+        total_value = db.scalar(select(func.coalesce(func.sum(WebQuote.total), 0)).where(quote_filter)) or 0
         recent_quotes = db.scalars(
             select(WebQuote)
             .where(quote_filter)

@@ -91,9 +91,7 @@ async def lifespan(app: FastAPI):
         # O banco deve ser preparado uma única vez pelo script:
         #   (automático: app/services/schema_sync.py a cada deploy)
         # Cria tabelas/colunas novas do deploy (1 consulta quando já está em dia).
-        import os
-        if os.getenv("DB_SCHEMA_MANAGED") != "1":
-            sync_schema_safely(engine, Base.metadata)
+        sync_schema_safely(engine, Base.metadata)
         logger.info("Vercel: inicialização leve concluída; banco não é migrado no cold start.")
         yield
         return
@@ -195,8 +193,6 @@ async def security_and_cache_headers(request, call_next):
     if path == "/static/sw.js":
         headers["Service-Worker-Allowed"] = "/"
         headers["Cache-Control"] = "no-cache"
-    if not path.startswith(("/static/", "/imagens/")) and "text/html" in headers.get("content-type", ""):
-        headers["Cache-Control"] = "private, no-store"
     return apply_phase2_headers(response)
 
 
@@ -248,8 +244,6 @@ async def team_client_forward(request: Request, call_next):
     return await call_next(request)
 
 
-if (STATIC_DIR.parents[1] / "public/static/vendor").is_dir():
-    app.mount("/static/vendor", StaticFiles(directory=str(STATIC_DIR.parents[1] / "public/static/vendor")), name="vendor")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 @app.get("/uploads/{relative_path:path}", include_in_schema=False)
 def protected_upload(relative_path: str, request: Request, db: Session = Depends(get_db)):
